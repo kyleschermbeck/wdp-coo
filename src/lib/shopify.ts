@@ -351,6 +351,15 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         synced_at = datetime('now')
     `
 
+    // Load bundle components for deduction expansion
+    interface BundleCompRow { bundle_shopify_id: string; component_shopify_id: string; quantity: number }
+    const bundleCompRows = (await db.execute({sql: `SELECT bundle_shopify_id, component_shopify_id, quantity FROM product_bundle_components`, args: []})).rows as unknown as BundleCompRow[]
+    const bundleCompMap: Record<string, { shopifyId: string; quantity: number }[]> = {}
+    for (const r of bundleCompRows) {
+      if (!bundleCompMap[r.bundle_shopify_id]) bundleCompMap[r.bundle_shopify_id] = []
+      bundleCompMap[r.bundle_shopify_id].push({ shopifyId: r.component_shopify_id, quantity: r.quantity })
+    }
+
     for (const o of orders) {
       const totalShipping = (o.shipping_lines ?? []).reduce(
         (sum, s) => sum + parseFloat(s.price ?? '0'), 0
@@ -371,17 +380,35 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
           args: [String(o.id)],
         })).rows[0] as unknown as { inventory_deducted: number } | undefined
         if (row && !row.inventory_deducted) {
-          for (const item of o.line_items) {
-            if (!item.product_id) continue
+          try {
+            for (const item of o.line_items) {
+              if (!item.product_id) continue
+              const qty: number = item.quantity ?? 0
+              if (!qty) continue
+              const sid = String(item.product_id)
+              const components = bundleCompMap[sid]
+              if (components?.length) {
+                // Fixed bundle — decrement components
+                for (const comp of components) {
+                  await db.execute({
+                    sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
+                    args: [comp.quantity * qty, comp.shopifyId],
+                  })
+                }
+              } else {
+                await db.execute({
+                  sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
+                  args: [qty, sid],
+                })
+              }
+            }
             await db.execute({
-              sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
-              args: [item.quantity, String(item.product_id)],
+              sql: `UPDATE shopify_orders SET inventory_deducted = 1 WHERE shopify_id = ?`,
+              args: [String(o.id)],
             })
+          } catch (deductErr) {
+            console.error(`[Shopify sync] Failed to deduct OH for order ${o.order_number}:`, (deductErr as Error).message)
           }
-          await db.execute({
-            sql: `UPDATE shopify_orders SET inventory_deducted = 1 WHERE shopify_id = ?`,
-            args: [String(o.id)],
-          })
         }
       }
     }
