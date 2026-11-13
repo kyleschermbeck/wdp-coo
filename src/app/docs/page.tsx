@@ -553,11 +553,19 @@ export default function DocsPage() {
     const align = alignFull ? 'justify' : alignRight ? 'right' : alignCenter ? 'center' : 'left'
     setFormatState({ bold, italic, underline, strikethrough, superscript, subscript, blockTag: block, align })
 
-    // Try to read font size from selection
+    // Read font size: check inline style on <li> first, then computed
     const sel = window.getSelection()
     if (sel && sel.rangeCount > 0) {
-      const el = sel.getRangeAt(0).startContainer.parentElement
+      const startNode = sel.getRangeAt(0).startContainer
+      const el = startNode.nodeType === Node.TEXT_NODE ? startNode.parentElement : startNode as HTMLElement
       if (el) {
+        // Prefer explicit <li> font-size (what we set) over computed child size
+        const li = el.closest('li') as HTMLElement | null
+        const explicitSize = li?.style.fontSize || el.style.fontSize
+        if (explicitSize) {
+          const px = parseFloat(explicitSize)
+          if (!isNaN(px)) { setFontSize(String(Math.round(px))); return }
+        }
         const computed = window.getComputedStyle(el)
         const px = parseFloat(computed.fontSize)
         if (!isNaN(px)) setFontSize(String(Math.round(px)))
@@ -584,29 +592,40 @@ export default function DocsPage() {
     execFmt('insertHorizontalRule')
   }
 
+  // ── Helper: find block ancestor from a saved Range (no focus side-effects) ──
+  function blockFromSavedRange(): HTMLElement | null {
+    const saved = savedRangeRef.current
+    if (!saved) return null
+    const node = saved.startContainer
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement
+    return el?.closest('li, p, h1, h2, h3, h4, blockquote') as HTMLElement | null
+  }
+
   // ── Apply span style to selection (font-size, font-family) ─────────────────
   function applySpanStyle(property: string, value: string) {
     const editor = editorRef.current
     if (!editor) return
-    // Always restore the selection we saved on blur before touching the DOM
-    restoreSelection()
-    const sel = window.getSelection()
-    if (!sel || sel.rangeCount === 0) return
-    const range = sel.getRangeAt(0)
 
-    // Find containing block element from cursor/selection start
-    const node = range.startContainer
-    const el = (node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement)
-    const block = el?.closest('li, p, h1, h2, h3, h4, blockquote') as HTMLElement | null
-
-    // For list items: always apply to the <li> so the ::marker scales too
-    if (block?.tagName === 'LI') {
-      block.style.setProperty(property, value)
+    // ── List items: apply directly to <li> WITHOUT touching focus/selection ──
+    // Calling restoreSelection() (which does focus()) while in a list causes
+    // some browsers to fire a spurious input event that creates a new bullet.
+    const blockDirect = blockFromSavedRange()
+    if (blockDirect?.tagName === 'LI') {
+      blockDirect.style.setProperty(property, value)
       if (activeDocRef.current) scheduleSave(activeDocRef.current, editor.innerHTML)
       return
     }
 
-    // Collapsed range outside a list: style the nearest block ancestor
+    // ── All other cases: restore selection, then apply ────────────────────────
+    restoreSelection()
+    const sel = window.getSelection()
+    if (!sel || sel.rangeCount === 0) return
+    const range = sel.getRangeAt(0)
+    const node = range.startContainer
+    const el = (node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement)
+    const block = el?.closest('p, h1, h2, h3, h4, blockquote') as HTMLElement | null
+
+    // Collapsed cursor outside a list: style the nearest block ancestor
     if (range.collapsed) {
       if (block) {
         block.style.setProperty(property, value)
@@ -614,6 +633,8 @@ export default function DocsPage() {
       }
       return
     }
+
+    // Non-collapsed selection: wrap in a span
     try {
       const fragment = range.extractContents()
       const span = document.createElement('span')
@@ -626,7 +647,6 @@ export default function DocsPage() {
       sel.addRange(newRange)
       savedRangeRef.current = newRange.cloneRange()
     } catch {
-      // selection spanned elements — fall back to execCommand with styleWithCSS
       document.execCommand('styleWithCSS', false, 'true')
       if (property === 'font-size') document.execCommand('fontSize', false, '4')
       if (property === 'font-family') document.execCommand('fontName', false, value)
@@ -1156,6 +1176,54 @@ export default function DocsPage() {
                 if ((e.metaKey || e.ctrlKey) && e.key === ']') { e.preventDefault(); execFmt('indent') }
                 if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'X') { e.preventDefault(); execFmt('strikeThrough') }
                 if (e.key === 'Tab') { e.preventDefault(); execFmt(e.shiftKey ? 'outdent' : 'indent') }
+                // Enter on an empty list item → exit the list (like Google Docs)
+                if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
+                  const sel = window.getSelection()
+                  if (sel && sel.rangeCount > 0) {
+                    const range = sel.getRangeAt(0)
+                    if (range.collapsed) {
+                      const node = range.startContainer
+                      const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement
+                      const li = el?.closest('li') as HTMLElement | null
+                      if (li && li.textContent?.trim() === '') {
+                        e.preventDefault()
+                        execFmt('outdent')
+                        // If still in a list after outdent, insert a paragraph break instead
+                        const afterSel = window.getSelection()
+                        if (afterSel && afterSel.rangeCount > 0) {
+                          const afterNode = afterSel.getRangeAt(0).startContainer
+                          const afterEl = afterNode.nodeType === Node.TEXT_NODE ? afterNode.parentElement : afterNode as HTMLElement
+                          if (afterEl?.closest('li')) {
+                            execFmt('insertUnorderedList') // toggle off
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }}
+              onPaste={e => {
+                e.preventDefault()
+                const html = e.clipboardData.getData('text/html')
+                const text = e.clipboardData.getData('text/plain')
+                if (html) {
+                  // Strip everything except basic structure + inline formatting
+                  const tmp = document.createElement('div')
+                  tmp.innerHTML = html
+                  // Remove script, style, meta tags
+                  tmp.querySelectorAll('script,style,meta,link,[style]').forEach(el => {
+                    if (el.tagName === 'STYLE' || el.tagName === 'SCRIPT' || el.tagName === 'META' || el.tagName === 'LINK') {
+                      el.remove()
+                    } else {
+                      (el as HTMLElement).removeAttribute('style')
+                    }
+                  })
+                  tmp.querySelectorAll('[class]').forEach(el => (el as HTMLElement).removeAttribute('class'))
+                  document.execCommand('insertHTML', false, tmp.innerHTML)
+                } else {
+                  document.execCommand('insertText', false, text)
+                }
+                if (activeDocRef.current && editorRef.current) scheduleSave(activeDocRef.current, editorRef.current.innerHTML)
               }}
               onBlur={saveSelection}
               onKeyUp={() => { pollFormatState(); saveSelection() }}
