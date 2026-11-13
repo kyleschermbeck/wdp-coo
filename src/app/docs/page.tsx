@@ -593,11 +593,21 @@ export default function DocsPage() {
     const sel = window.getSelection()
     if (!sel || sel.rangeCount === 0) return
     const range = sel.getRangeAt(0)
-    // Collapsed range (cursor only, no selection): style the nearest block ancestor
+
+    // Find containing block element from cursor/selection start
+    const node = range.startContainer
+    const el = (node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement)
+    const block = el?.closest('li, p, h1, h2, h3, h4, blockquote') as HTMLElement | null
+
+    // For list items: always apply to the <li> so the ::marker scales too
+    if (block?.tagName === 'LI') {
+      block.style.setProperty(property, value)
+      if (activeDocRef.current) scheduleSave(activeDocRef.current, editor.innerHTML)
+      return
+    }
+
+    // Collapsed range outside a list: style the nearest block ancestor
     if (range.collapsed) {
-      const node = range.startContainer
-      const el = (node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement)
-      const block = el?.closest('li, p, h1, h2, h3, h4, blockquote') as HTMLElement | null
       if (block) {
         block.style.setProperty(property, value)
         if (activeDocRef.current) scheduleSave(activeDocRef.current, editor.innerHTML)
