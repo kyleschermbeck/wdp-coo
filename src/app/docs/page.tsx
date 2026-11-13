@@ -593,7 +593,17 @@ export default function DocsPage() {
     const sel = window.getSelection()
     if (!sel || sel.rangeCount === 0) return
     const range = sel.getRangeAt(0)
-    if (range.collapsed) return
+    // Collapsed range (cursor only, no selection): style the nearest block ancestor
+    if (range.collapsed) {
+      const node = range.startContainer
+      const el = (node.nodeType === Node.TEXT_NODE ? node.parentElement : node as HTMLElement)
+      const block = el?.closest('li, p, h1, h2, h3, h4, blockquote') as HTMLElement | null
+      if (block) {
+        block.style.setProperty(property, value)
+        if (activeDocRef.current) scheduleSave(activeDocRef.current, editor.innerHTML)
+      }
+      return
+    }
     try {
       const fragment = range.extractContents()
       const span = document.createElement('span')
@@ -748,7 +758,11 @@ export default function DocsPage() {
         .wdp-editor h4 { font-family: 'Jost', system-ui, sans-serif; font-size: 13px; font-weight: 700; margin: 14px 0 4px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--wdp-ink-mid); }
         .wdp-editor p  { margin: 0 0 8px; }
         .wdp-editor ul { list-style-type: disc; padding-left: 22px; margin: 4px 0 10px; }
+        .wdp-editor ul ul { list-style-type: circle; }
+        .wdp-editor ul ul ul { list-style-type: square; }
         .wdp-editor ol { list-style-type: decimal; padding-left: 22px; margin: 4px 0 10px; }
+        .wdp-editor ol ol { list-style-type: lower-alpha; }
+        .wdp-editor ol ol ol { list-style-type: lower-roman; }
         .wdp-editor li { margin: 4px 0; display: list-item; }
         .wdp-editor hr { border: none; border-top: 1px solid var(--wdp-border); margin: 20px 0; }
         .wdp-editor b, .wdp-editor strong { font-weight: 700 !important; }
@@ -1131,6 +1145,7 @@ export default function DocsPage() {
                 if ((e.metaKey || e.ctrlKey) && e.key === '[') { e.preventDefault(); execFmt('outdent') }
                 if ((e.metaKey || e.ctrlKey) && e.key === ']') { e.preventDefault(); execFmt('indent') }
                 if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === 'X') { e.preventDefault(); execFmt('strikeThrough') }
+                if (e.key === 'Tab') { e.preventDefault(); execFmt(e.shiftKey ? 'outdent' : 'indent') }
               }}
               onBlur={saveSelection}
               onKeyUp={() => { pollFormatState(); saveSelection() }}
