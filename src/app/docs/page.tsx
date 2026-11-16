@@ -400,6 +400,7 @@ export default function DocsPage() {
   const router = useRouter()
   const [docs, setDocs] = useState<PlanningDoc[]>([])
   const [activeDoc, setActiveDoc] = useState<PlanningDoc | null>(null)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(true)
   const [tasks, setTasks] = useState<Task[]>([])
   const [projects, setProjects] = useState<Project[]>([])
   const [saving, setSaving] = useState(false)
@@ -619,6 +620,7 @@ export default function DocsPage() {
     const rawBody = d.doc.body ?? ''
     const htmlBody = rawBody.includes('<') ? rawBody : markdownToHtml(rawBody)
     setActiveDoc({ ...d.doc, body: htmlBody })
+    if (window.innerWidth < 768) setMobileSidebarOpen(false)
   }
 
   async function deleteDoc(id: number) {
@@ -724,10 +726,21 @@ export default function DocsPage() {
         /* Tiptap focus outline */
         .ProseMirror:focus { outline: none; }
         .ProseMirror-selectednode { outline: 2px solid var(--wdp-accent, #C27A54); border-radius: 3px; }
+        /* Mobile layout */
+        @media (max-width: 767px) {
+          .wdp-sidebar { width: 100% !important; border-right: none !important; }
+          .wdp-sidebar-hidden { display: none !important; }
+          .wdp-editor-area { width: 100% !important; }
+          .wdp-editor-area-hidden { display: none !important; }
+          .wdp-mobile-back { display: flex !important; }
+        }
+        @media (min-width: 768px) {
+          .wdp-mobile-back { display: none !important; }
+        }
       `}</style>
 
       {/* ── Sidebar ──────────────────────────────────────────────────────── */}
-      <div style={{ width: 240, flexShrink: 0, borderRight: '1px solid var(--wdp-border)', display: 'flex', flexDirection: 'column', background: 'var(--wdp-panel-bg, #F7F7F5)' }}>
+      <div className={`wdp-sidebar${!mobileSidebarOpen ? ' wdp-sidebar-hidden' : ''}`} style={{ width: 240, flexShrink: 0, borderRight: '1px solid var(--wdp-border)', display: 'flex', flexDirection: 'column', background: 'var(--wdp-panel-bg, #F7F7F5)' }}>
         <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid var(--wdp-border)', flexShrink: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
             <Link href="/chat" style={{ display: 'flex', alignItems: 'center', gap: 5, color: 'var(--wdp-ink-mid)', textDecoration: 'none', fontSize: 11 }}>
@@ -768,11 +781,16 @@ export default function DocsPage() {
 
       {/* ── Main editor area ─────────────────────────────────────────────── */}
       {activeDoc ? (
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'row', minWidth: 0, overflow: 'hidden' }}>
+        <div className={`wdp-editor-area${mobileSidebarOpen ? ' wdp-editor-area-hidden' : ''}`} style={{ flex: 1, display: 'flex', flexDirection: 'row', minWidth: 0, overflow: 'hidden' }}>
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
 
             {/* Title bar */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 20px', borderBottom: '1px solid var(--wdp-border)', background: 'var(--wdp-ground)', flexShrink: 0 }}>
+              {/* Mobile back button */}
+              <button className="wdp-mobile-back" onClick={() => setMobileSidebarOpen(true)}
+                style={{ display: 'none', alignItems: 'center', gap: 4, background: 'none', border: 'none', cursor: 'pointer', color: 'var(--wdp-ink-mid)', padding: '2px 0', flexShrink: 0 }}>
+                <ChevronLeft size={16} />
+              </button>
               <input value={activeDoc.title} onChange={e => updateDocMeta({ title: e.target.value })} placeholder="Untitled"
                 style={{ flex: 1, fontFamily: SERIF, fontSize: 20, fontWeight: 400, background: 'transparent', border: 'none', outline: 'none', color: 'var(--wdp-ink)' }} />
 
