@@ -480,7 +480,7 @@ export default function DocsPage() {
     if (editor && activeDoc) {
       const rawBody = activeDoc.body ?? ''
       const html = rawBody.includes('<') ? rawBody : markdownToHtml(rawBody)
-      editor.commands.setContent(html, false)
+      editor.commands.setContent(html, { emitUpdate: false })
     }
   }, [editor, activeDoc?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
