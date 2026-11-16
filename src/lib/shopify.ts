@@ -381,14 +381,18 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         })).rows[0] as unknown as { inventory_deducted: number } | undefined
         if (row && !row.inventory_deducted) {
           try {
+            interface IngRow { supply_id: number; tbsp: number; package_weight: number | null; package_extra_oz: number | null; oz_per_tbsp: number | null; containers_on_hand: number }
+            interface PkgRow { supply_id: number; containers_on_hand: number; is_label: number }
+
             for (const item of o.line_items) {
               if (!item.product_id) continue
               const qty: number = item.quantity ?? 0
               if (!qty) continue
               const sid = String(item.product_id)
               const components = bundleCompMap[sid]
+
+              // Decrement jar inventory_quantity
               if (components?.length) {
-                // Fixed bundle — decrement components
                 for (const comp of components) {
                   await db.execute({
                     sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
@@ -400,6 +404,51 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
                   sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
                   args: [qty, sid],
                 })
+              }
+
+              // Deduct supply ingredients and packaging (assumed packed when fulfilled)
+              const toDeduct: { shopifyId: string; qty: number }[] = components?.length
+                ? components.map(c => ({ shopifyId: c.shopifyId, qty: c.quantity * qty }))
+                : [{ shopifyId: sid, qty }]
+
+              for (const { shopifyId, qty: dqty } of toDeduct) {
+                const ings = (await db.execute({
+                  sql: `SELECT pi.supply_id, pi.tbsp, s.package_weight, s.package_extra_oz, s.oz_per_tbsp, s.containers_on_hand
+                        FROM product_ingredients pi
+                        JOIN supplies s ON s.id = pi.supply_id
+                        WHERE pi.shopify_product_id = ?`,
+                  args: [shopifyId],
+                })).rows as unknown as IngRow[]
+
+                for (const ing of ings) {
+                  const totalOz = (ing.package_weight ?? 0) * 16 + (ing.package_extra_oz ?? 0)
+                  const tbspPerContainer = (totalOz > 0 && ing.oz_per_tbsp) ? totalOz / ing.oz_per_tbsp : null
+                  if (!tbspPerContainer) continue
+                  const containersUsed = (dqty * ing.tbsp) / tbspPerContainer
+                  const newContainers = Math.max(0, (ing.containers_on_hand ?? 0) - containersUsed)
+                  await db.execute({
+                    sql: `UPDATE supplies SET containers_on_hand = ? WHERE id = ?`,
+                    args: [newContainers, ing.supply_id],
+                  })
+                }
+
+                const pkgs = (await db.execute({
+                  sql: `SELECT pp.supply_id, s.containers_on_hand,
+                               CASE WHEN s.name LIKE '%Label%' THEN 1 ELSE 0 END as is_label
+                        FROM product_packaging pp
+                        JOIN supplies s ON s.id = pp.supply_id
+                        WHERE pp.shopify_product_id = ?`,
+                  args: [shopifyId],
+                })).rows as unknown as PkgRow[]
+
+                for (const pkg of pkgs) {
+                  if (pkg.is_label) continue
+                  const newUnits = Math.max(0, (pkg.containers_on_hand ?? 0) - dqty)
+                  await db.execute({
+                    sql: `UPDATE supplies SET containers_on_hand = ? WHERE id = ?`,
+                    args: [newUnits, pkg.supply_id],
+                  })
+                }
               }
             }
             await db.execute({
@@ -483,6 +532,38 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
   `
   for (const l of locations) {
     await db.execute({ sql: upsertLocationSql, args: [String(l.id), l.name, l.active ? 1 : 0] })
+  }
+
+  // ── Clean up stale labeled_jars ──
+  // If inventory already covers open order demand for a product, those labeled jars
+  // were packed and shipped without being logged — zero them out.
+  try {
+    const labeledRows = (await db.execute({ sql: `SELECT shopify_product_id, qty FROM labeled_jars WHERE qty > 0`, args: [] })).rows as unknown as { shopify_product_id: string; qty: number }[]
+    if (labeledRows.length > 0) {
+      const openOrderRows = (await db.execute({ sql: `SELECT line_items FROM shopify_orders WHERE fulfillment_status IS NULL OR fulfillment_status IN ('unfulfilled','partial')`, args: [] })).rows as unknown as { line_items: string }[]
+      const openDemand: Record<string, number> = {}
+      for (const r of openOrderRows) {
+        let items: { product_id: number; quantity: number; fulfillable_quantity?: number }[] = []
+        try { items = JSON.parse(r.line_items) } catch { continue }
+        for (const item of items) {
+          const pid = String(item.product_id)
+          openDemand[pid] = (openDemand[pid] ?? 0) + (item.fulfillable_quantity ?? item.quantity ?? 0)
+        }
+      }
+      const invRows = (await db.execute({ sql: `SELECT shopify_id, inventory_quantity FROM shopify_products`, args: [] })).rows as unknown as { shopify_id: string; inventory_quantity: number }[]
+      const invMap: Record<string, number> = {}
+      for (const r of invRows) invMap[r.shopify_id] = r.inventory_quantity
+
+      for (const lj of labeledRows) {
+        const needed = openDemand[lj.shopify_product_id] ?? 0
+        const onHand = invMap[lj.shopify_product_id] ?? 0
+        if (onHand >= needed) {
+          await db.execute({ sql: `UPDATE labeled_jars SET qty = 0 WHERE shopify_product_id = ?`, args: [lj.shopify_product_id] })
+        }
+      }
+    }
+  } catch (cleanupErr) {
+    console.warn('[Shopify sync] labeled_jars cleanup failed:', (cleanupErr as Error).message)
   }
 
   const now = new Date().toISOString()

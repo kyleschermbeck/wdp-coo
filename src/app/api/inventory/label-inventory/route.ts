@@ -91,6 +91,13 @@ export async function GET() {
   return NextResponse.json(result)
 }
 
+// DELETE: zero out all labeled_jars (clears stale data)
+export async function DELETE() {
+  const db = await getDb()
+  await db.execute({ sql: `UPDATE labeled_jars SET qty = 0`, args: [] })
+  return NextResponse.json({ ok: true })
+}
+
 // PUT: toggle excluded status for a product
 export async function PUT(req: NextRequest) {
   const db = await getDb()

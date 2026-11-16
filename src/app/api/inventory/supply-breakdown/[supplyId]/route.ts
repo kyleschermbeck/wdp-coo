@@ -70,15 +70,7 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ supply
   const jarsToPack: Record<string, number> = {}
   for (const [pid, needed] of Object.entries(jarsNeeded)) {
     const inventoryQty = stockMap[pid] ?? 0
-    const onHand = Math.max(0, needed + inventoryQty)
-    jarsToPack[pid] = Math.max(0, needed - onHand)
-  }
-
-  const labeledJarsRows = (await db.execute({sql: `SELECT shopify_product_id, qty FROM labeled_jars`, args: []})).rows as unknown as LabeledJarsRow[]
-  for (const r of labeledJarsRows) {
-    if (r.qty > (jarsToPack[r.shopify_product_id] ?? 0)) {
-      jarsToPack[r.shopify_product_id] = r.qty
-    }
+    jarsToPack[pid] = Math.max(0, needed - inventoryQty)
   }
 
   const items = rows

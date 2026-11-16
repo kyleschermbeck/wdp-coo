@@ -77,14 +77,6 @@ export async function GET() {
     jarsToPack[pid] = Math.max(0, needed - inventoryQty)
   }
 
-  // Labeled jars beyond order need are backstock — they'll still be filled, so count their supplies
-  const labeledJarsRows = (await db.execute({sql: `SELECT shopify_product_id, qty FROM labeled_jars`, args: []})).rows as unknown as { shopify_product_id: string; qty: number }[]
-  for (const r of labeledJarsRows) {
-    if (r.qty > (jarsToPack[r.shopify_product_id] ?? 0)) {
-      jarsToPack[r.shopify_product_id] = r.qty
-    }
-  }
-
   // All ingredients for all products
   const ingredients = (await db.execute({sql: `SELECT pi.supply_id, pi.shopify_product_id, pi.tbsp
      FROM product_ingredients pi`, args: []})).rows as unknown as IngredientRow[]
