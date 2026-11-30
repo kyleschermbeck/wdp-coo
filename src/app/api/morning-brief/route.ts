@@ -36,6 +36,33 @@ export interface BriefData {
   }
 }
 
+async function localGet<T>(path: string): Promise<T | null> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${process.env.PORT ?? 3000}${path}`, { signal: AbortSignal.timeout(20000) })
+    return res.ok ? (await res.json()) as T : null
+  } catch { return null }
+}
+
+// Home-production model: what matters is raw ingredients and packaging versus open orders,
+// not finished-jar counts (those can go negative without being a problem).
+async function getSupplyStatus(db: Client): Promise<{ short: string[]; toPack: number; available: boolean }> {
+  const supplies = await localGet<Array<{ name: string; tbsp_on_hand: number | null; tbsp_needed: number; missing_data: boolean }>>('/api/inventory/supply-levels')
+  const packaging = await localGet<Array<{ name: string; units_on_hand: number; units_needed: number }>>('/api/inventory/packaging-levels')
+  const short: string[] = []
+  for (const s of supplies ?? []) {
+    if (!s.missing_data && s.tbsp_needed > (s.tbsp_on_hand ?? 0)) short.push(`${s.name} (short ${Math.ceil(s.tbsp_needed - (s.tbsp_on_hand ?? 0))} tbsp)`)
+  }
+  for (const p of packaging ?? []) {
+    if (p.units_needed > p.units_on_hand) short.push(`${p.name} (short ${p.units_needed - p.units_on_hand})`)
+  }
+  const toPack = ((await db.execute({sql: `
+    SELECT COUNT(*) as count FROM shopify_orders
+    WHERE (fulfillment_status IS NULL OR fulfillment_status IN ('unfulfilled', 'partial'))
+      AND financial_status NOT IN ('voided', 'refunded')
+  `, args: []})).rows[0] as unknown as { count: number }).count
+  return { short, toPack, available: supplies !== null || packaging !== null }
+}
+
 async function buildBriefData(db: Client): Promise<BriefData> {
   const sections: BriefSection[] = []
 
@@ -77,35 +104,17 @@ async function buildBriefData(db: Client): Promise<BriefData> {
     })
   }
 
-  // Low stock
-  const lowStockRaw = (await db.execute({sql: `
-    SELECT sp.title as name, sp.inventory_quantity as qty
-    FROM shopify_products sp
-    LEFT JOIN shopify_inventory_settings sis ON sis.shopify_product_id = sp.shopify_id
-    WHERE sp.status = 'active' AND sp.is_bundle = 0
-      AND sp.inventory_quantity <= COALESCE(sis.reorder_threshold, 12)
-    ORDER BY sp.inventory_quantity ASC
-    LIMIT 6
-  `, args: []})).rows as unknown as { name: string; qty: number }[]
-
-  // Separate negative-stock (Shopify oversell) from genuinely low stock
-  const negativeStock = lowStockRaw.filter(s => s.qty < 0)
-  const lowStock = lowStockRaw.filter(s => s.qty >= 0)
-  const critical = lowStock.filter(s => s.qty <= 3)
-  const allLow = [...negativeStock, ...lowStock]
-
-  if (allLow.length > 0) {
-    const shortName = (name: string) => name.length > 22 ? name.slice(0, 20) + '…' : name
+  // Supplies (raw ingredients + packaging) versus open orders
+  const supply = await getSupplyStatus(db)
+  if (supply.available) {
     sections.push({
       icon: 'inventory',
-      color: negativeStock.length > 0 || critical.length > 0 ? 'alert' : 'warning',
-      label: `Inventory · ${allLow.length} SKU${allLow.length > 1 ? 's' : ''} need attention`,
-      value: negativeStock.length > 0
-        ? `${negativeStock.length} negative stock (Shopify oversell)${critical.length > 0 ? ` · ${critical.length} critically low` : ''}`
-        : critical.length > 0
-          ? `${critical.length} critically low (≤3 units)`
-          : `${lowStock.length} below reorder threshold`,
-      meta: allLow.slice(0, 3).map(s => `${shortName(s.name)} (${s.qty < 0 ? s.qty : s.qty + ' left'})`).join(' · '),
+      color: supply.short.length > 0 ? 'alert' : 'positive',
+      label: supply.short.length > 0 ? `Supplies · ${supply.short.length} short for open orders` : 'Supplies · covered for open orders',
+      value: supply.short.length > 0
+        ? supply.short.slice(0, 4).join(' · ') + (supply.short.length > 4 ? ` +${supply.short.length - 4} more` : '')
+        : 'Ingredients and jars cover everything still to pack',
+      meta: `${supply.toPack} order${supply.toPack === 1 ? '' : 's'} waiting to pack`,
     })
   }
 
@@ -128,23 +137,25 @@ async function buildBriefData(db: Client): Promise<BriefData> {
     })
   }
 
-  // Klaviyo email metrics
-  const openRateRow = (await db.execute({sql: `SELECT value_30d FROM klaviyo_metrics WHERE LOWER(metric_name) LIKE '%open%' LIMIT 1`, args: []})).rows[0] as unknown as { value_30d: number } | undefined
-  const clickRateRow = (await db.execute({sql: `SELECT value_30d FROM klaviyo_metrics WHERE LOWER(metric_name) LIKE '%click%' LIMIT 1`, args: []})).rows[0] as unknown as { value_30d: number } | undefined
+  // Klaviyo email metrics (stored as 30-day counts, so derive rates)
+  const kcount = async (like: string) => ((await db.execute({sql: `SELECT value_30d FROM klaviyo_metrics WHERE LOWER(metric_name) LIKE ? LIMIT 1`, args: [like]})).rows[0] as unknown as { value_30d: number } | undefined)?.value_30d ?? null
+  const received = await kcount('%received%')
+  const opened = await kcount('%open%')
+  const clicked = await kcount('%click%')
   const listSize = (await db.execute({sql: `SELECT SUM(profile_count) as total FROM klaviyo_lists`, args: []})).rows[0] as unknown as { total: number | null } | undefined
 
-  if (openRateRow || clickRateRow) {
-    const openPct = openRateRow?.value_30d ?? null
-    const clickPct = clickRateRow?.value_30d ?? null
+  if (received && received > 0 && (opened !== null || clicked !== null)) {
+    const openPct = opened !== null ? Math.round((opened / received) * 100) : null
+    const clickPct = clicked !== null ? Math.round((clicked / received) * 1000) / 10 : null
     sections.push({
       icon: 'email',
       color: (openPct !== null && openPct < 30) ? 'warning' : 'neutral',
-      label: 'Klaviyo · Email performance',
+      label: 'Klaviyo · Email performance (30 days)',
       value: [
         openPct !== null ? `${openPct}% open rate` : null,
         clickPct !== null ? `${clickPct}% click rate` : null,
       ].filter(Boolean).join('  ·  '),
-      meta: listSize?.total ? `${listSize.total.toLocaleString()} subscribers` : undefined,
+      meta: [`${received.toLocaleString()} emails delivered`, listSize?.total ? `${listSize.total.toLocaleString()} subscribers` : null].filter(Boolean).join(' · '),
     })
   }
 
@@ -156,7 +167,7 @@ async function buildBriefData(db: Client): Promise<BriefData> {
     GROUP BY p.id ORDER BY p.created_at DESC
   `, args: []})).rows as unknown as { name: string; task_count: number; done_count: number }[]
 
-  if (allActiveProjects.length > 0) {
+  if (allActiveProjects.length > 0 && allActiveProjects.reduce((n, p) => n + p.task_count, 0) > 0) {
     const total = allActiveProjects.reduce((s, p) => s + p.task_count, 0)
     const done = allActiveProjects.reduce((s, p) => s + (p.done_count ?? 0), 0)
     const pct = total > 0 ? Math.round((done / total) * 100) : 0
@@ -203,7 +214,7 @@ async function buildBriefData(db: Client): Promise<BriefData> {
   // Google Analytics — live 7-day website traffic snapshot
   let gaSnapshot: BriefData['ga'] | undefined
   try {
-    const gaRes = await fetch('http://localhost:3000/api/google-analytics/data?days=7')
+    const gaRes = await fetch(`http://127.0.0.1:${process.env.PORT ?? 3000}/api/google-analytics/data?days=7`)
     if (gaRes.ok) {
       const gaData = await gaRes.json() as {
         summary: { sessions: number; pageViews: number; bounceRate: number; avgSessionDurationFmt: string }
@@ -233,7 +244,7 @@ async function buildBriefData(db: Client): Promise<BriefData> {
   // Build smart chips based on what needs attention
   const chips: string[] = []
   if (urgentTasks.length > 0 || overdue.count > 0) chips.push('Walk me through urgent tasks')
-  if (lowStock.length > 0) chips.push('Review inventory')
+  if (supply.short.length > 0) chips.push('Review supplies')
   chips.push("What's the biggest priority today?")
   chips.push('What does my website traffic look like?')
   chips.push('Weekly revenue summary')
@@ -289,15 +300,7 @@ export async function POST() {
     LIMIT 20
   `, args: []})).rows
 
-  const lowStock = (await db.execute({sql: `
-    SELECT sp.title as name, sp.inventory_quantity as quantity_on_hand,
-           COALESCE(sis.reorder_threshold, 12) as reorder_threshold
-    FROM shopify_products sp
-    LEFT JOIN shopify_inventory_settings sis ON sis.shopify_product_id = sp.shopify_id
-    WHERE sp.status = 'active' AND sp.is_bundle = 0
-      AND sp.inventory_quantity <= COALESCE(sis.reorder_threshold, 12)
-    ORDER BY sp.inventory_quantity ASC
-  `, args: []})).rows
+  const supplyStatus = await getSupplyStatus(db)
 
   const orderSummary = (await db.execute({sql: `
     SELECT COUNT(*) as orders, ROUND(SUM(total_price), 2) as revenue
@@ -332,7 +335,8 @@ export async function POST() {
   const context = [
     `Date: ${dateStr}`,
     `Open tasks (${(tasks as unknown[]).length}): ${JSON.stringify(tasks)}`,
-    `Low stock alerts: ${JSON.stringify(lowStock)}`,
+    `Raw ingredients and packaging short for open orders: ${supplyStatus.short.length ? JSON.stringify(supplyStatus.short) : 'none, all covered'}`,
+    `Orders waiting to pack: ${supplyStatus.toPack}`,
     `Orders & revenue (last 30d): ${JSON.stringify(orderSummary)}`,
     `Active projects: ${JSON.stringify(projects)}`,
     ...(marketingParts.length ? [`Marketing: ${marketingParts.join(' | ')}`] : []),
@@ -355,6 +359,8 @@ Format your response as JSON:
   "brief": "the narrative brief in markdown",
   "question": "A single specific question proposing the most important action right now"
 }
+
+About the owner: Kyle is a solo founder. His priorities are outreach, marketing, and partnerships. He wants to spend less time packing orders and on design work, so point him toward the highest-leverage outreach and marketing move, and flag anything that forces packing or design time. If raw materials, jars, labels, or packaging are running low, mention that first. Finished-jar counts going negative is not a concern. Do not mention finished-jar counts. Avoid em dashes.
 
 For the brief: Be warm, specific, and actionable. Structure: **one punchy headline sentence** (no header), then **Today's Focus** (2-3 bullets), **Quick Wins** (1-2 bullets), **Looking Ahead** (one sentence). Under 200 words.
 

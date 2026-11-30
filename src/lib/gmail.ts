@@ -163,6 +163,24 @@ export async function sendNewEmail(to: string, subject: string, body: string, si
   })
 }
 
+export async function sendHtmlEmail(to: string, subject: string, html: string) {
+  const gmail = await getGmailClient()
+  if (!gmail) throw new Error('Not authenticated')
+  const encodedSubject = `=?UTF-8?B?${Buffer.from(subject, 'utf-8').toString('base64')}?=`
+  const raw = [
+    `To: ${to}`,
+    `Subject: ${encodedSubject}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=utf-8',
+    '',
+    html,
+  ].join('\r\n')
+  await gmail.users.messages.send({
+    userId: 'me',
+    requestBody: { raw: Buffer.from(raw).toString('base64url') },
+  })
+}
+
 function stripHtml(html: string): string {
   return html
     .replace(/<br\s*\/?>/gi, '\n')
