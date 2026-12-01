@@ -1,5 +1,8 @@
 import { getDb } from '@/lib/db'
 import { sendHtmlEmail } from '@/lib/gmail'
+import { syncShopifyData } from '@/lib/shopify'
+import { syncKlaviyoData } from '@/lib/klaviyo'
+import { POST as generateBrief } from '@/app/api/morning-brief/route'
 
 // Emails the morning brief once per day to the owner's business inbox.
 // Runs inside the always-on server (see src/instrumentation.ts). Generation reuses the
@@ -75,19 +78,19 @@ function renderEmail(brief: string, sections: Section[], label: string) {
   </div>`
 }
 
-async function localPost(path: string, timeoutMs: number) {
-  const base = `http://127.0.0.1:${process.env.PORT ?? 3000}`
-  const res = await fetch(`${base}${path}`, { method: 'POST', signal: AbortSignal.timeout(timeoutMs) })
-  if (!res.ok) throw new Error(`${path} returned ${res.status}`)
-  return res.json()
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`timed out after ${ms / 1000}s`)), ms))])
 }
 
 export async function buildAndSendBrief(opts: { test?: boolean } = {}) {
-  // Best-effort data refresh, the same syncs the app runs when its pages load.
-  for (const p of ['/api/shopify/sync', '/api/klaviyo/sync']) {
-    try { await localPost(p, 90_000) } catch (e) { console.warn('[daily-brief] sync skipped', p, String(e)) }
-  }
-  const data = await localPost('/api/morning-brief', 120_000) as { brief?: string; briefData?: { sections: Section[] } }
+  // Best-effort data refresh (the same syncs the app runs when its pages load), in parallel with a cap
+  // so a serverless function stays inside its time limit.
+  const db = await getDb()
+  const syncs = await Promise.allSettled([withTimeout(syncShopifyData(db), 20_000), withTimeout(syncKlaviyoData(db), 20_000)])
+  syncs.forEach((r, i) => { if (r.status === 'rejected') console.warn('[daily-brief] sync skipped', i === 0 ? 'shopify' : 'klaviyo', String(r.reason)) })
+  const res = await generateBrief()
+  const data = await res.json() as { brief?: string; briefData?: { sections: Section[] }; error?: string }
+  if (!res.ok) throw new Error(data.error ?? `brief generation failed (${res.status})`)
   if (!data.brief) throw new Error('brief generation returned no text')
   const { label } = localNow()
   const html = renderEmail(data.brief, data.briefData?.sections ?? [], label)
@@ -121,19 +124,22 @@ async function mark(date: string, value: string) {
   await db.execute({ sql: `UPDATE settings_kv SET value = ?, updated_at = datetime('now') WHERE key = ?`, args: [value, `daily_brief_sent:${date}`] })
 }
 
-export async function runDailyBriefIfDue() {
+export async function runDailyBriefIfDue(opts: { force?: boolean } = {}): Promise<{ status: 'sent' | 'skipped' | 'failed'; detail: string }> {
   const { date, hour } = localNow()
-  if (hour < SEND_HOUR || hour >= 12) return // send from 7am, catch up until noon after a restart
-  if (!(await claimToday(date))) return
+  // Send from 7am, with a catch-up window until noon after a restart or a late cron. force skips the window only.
+  if (!opts.force && (hour < SEND_HOUR || hour >= 12)) return { status: 'skipped', detail: `outside the send window (${hour}:00 ${TZ})` }
+  if (!(await claimToday(date))) return { status: 'skipped', detail: 'already sent today, or a retry is not due yet' }
   const db = await getDb()
   const attempt = ((await db.execute({ sql: `SELECT value FROM settings_kv WHERE key = ?`, args: [`daily_brief_sent:${date}`] })).rows[0] as unknown as { value: string }).value.split(':')[1]
   try {
     const r = await buildAndSendBrief()
     await mark(date, 'sent')
     console.log(`[daily-brief] sent to ${r.to}: ${r.subject}`)
+    return { status: 'sent', detail: `${r.to}: ${r.subject}` }
   } catch (e) {
     await mark(date, `failed:${attempt}`)
     console.error('[daily-brief] failed', String(e))
+    return { status: 'failed', detail: String(e) }
   }
 }
 

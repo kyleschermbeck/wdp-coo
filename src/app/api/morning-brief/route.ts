@@ -4,6 +4,9 @@ import { getDb } from '@/lib/db'
 import type { Client } from '@libsql/client'
 import { readFileSync } from 'fs'
 import { join } from 'path'
+import { GET as supplyLevelsGET } from '@/app/api/inventory/supply-levels/route'
+import { GET as packagingLevelsGET } from '@/app/api/inventory/packaging-levels/route'
+import { GET as gaGET } from '@/app/api/google-analytics/data/route'
 
 function getApiKey(): string | undefined {
   if (process.env.ANTHROPIC_API_KEY) return process.env.ANTHROPIC_API_KEY
@@ -36,9 +39,10 @@ export interface BriefData {
   }
 }
 
-async function localGet<T>(path: string): Promise<T | null> {
+// Call sibling route handlers directly. A deployed (serverless) app cannot fetch itself on localhost.
+async function callJson<T>(fn: () => Promise<Response>): Promise<T | null> {
   try {
-    const res = await fetch(`http://127.0.0.1:${process.env.PORT ?? 3000}${path}`, { signal: AbortSignal.timeout(20000) })
+    const res = await fn()
     return res.ok ? (await res.json()) as T : null
   } catch { return null }
 }
@@ -46,8 +50,8 @@ async function localGet<T>(path: string): Promise<T | null> {
 // Home-production model: what matters is raw ingredients and packaging versus open orders,
 // not finished-jar counts (those can go negative without being a problem).
 async function getSupplyStatus(db: Client): Promise<{ short: string[]; toPack: number; available: boolean }> {
-  const supplies = await localGet<Array<{ name: string; tbsp_on_hand: number | null; tbsp_needed: number; missing_data: boolean }>>('/api/inventory/supply-levels')
-  const packaging = await localGet<Array<{ name: string; units_on_hand: number; units_needed: number }>>('/api/inventory/packaging-levels')
+  const supplies = await callJson<Array<{ name: string; tbsp_on_hand: number | null; tbsp_needed: number; missing_data: boolean }>>(() => supplyLevelsGET())
+  const packaging = await callJson<Array<{ name: string; units_on_hand: number; units_needed: number }>>(() => packagingLevelsGET())
   const short: string[] = []
   for (const s of supplies ?? []) {
     if (!s.missing_data && s.tbsp_needed > (s.tbsp_on_hand ?? 0)) short.push(`${s.name} (short ${Math.ceil(s.tbsp_needed - (s.tbsp_on_hand ?? 0))} tbsp)`)
@@ -214,7 +218,7 @@ async function buildBriefData(db: Client): Promise<BriefData> {
   // Google Analytics — live 7-day website traffic snapshot
   let gaSnapshot: BriefData['ga'] | undefined
   try {
-    const gaRes = await fetch(`http://127.0.0.1:${process.env.PORT ?? 3000}/api/google-analytics/data?days=7`)
+    const gaRes = await gaGET(new Request('http://internal/api/google-analytics/data?days=7'))
     if (gaRes.ok) {
       const gaData = await gaRes.json() as {
         summary: { sessions: number; pageViews: number; bounceRate: number; avgSessionDurationFmt: string }
