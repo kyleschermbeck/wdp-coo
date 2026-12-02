@@ -53,7 +53,7 @@ export function BottomNav() {
           const count = t.badge ? badges[t.badge] : 0
           return (
             <Link key={t.href} href={t.href} className={on ? 'on' : ''}>
-              <span className="ic"><Icon size={20} strokeWidth={on ? 2.2 : 1.7} />{count > 0 && <span className="dotn">{count}</span>}</span>
+              <span className="ic"><Icon size={20} strokeWidth={on ? 2.2 : 1.7} />{count > 0 && <span className={`dotn${t.badge === 'inventory' ? ' y' : ''}`}>{count}</span>}</span>
               {t.label}
             </Link>
           )

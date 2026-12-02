@@ -40,11 +40,11 @@ export const NAV: NavGroup[] = [
 
 export const SETTINGS: NavItem = { label: 'Settings', href: '/settings', icon: Settings }
 
-// Phone bottom bar: four tabs plus More.
+// Phone bottom bar: four tabs plus More (Inventory in the middle, Kyle 2026-12-02). Pipeline lives in More.
 export const PHONE_TABS: NavItem[] = [
   { label: 'Today', href: '/today', icon: Sun, badge: 'waiting' },
   { label: 'Work', href: '/work', icon: ListTree },
-  { label: 'Pipeline', href: '/pipeline', icon: TrendingUp },
+  { label: 'Inventory', href: '/inventory', icon: Package, badge: 'inventory' },
   { label: 'Money', href: '/financials', icon: DollarSign },
 ]
 

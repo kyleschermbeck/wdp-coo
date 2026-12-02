@@ -442,6 +442,7 @@ html body h1, html body h2, html body h3 { font-style: normal !important; }
 .wdp-pnav .on { color: #1C1A17; font-weight: 600; }
 .wdp-pnav .ic { position: relative; display: flex; }
 .wdp-pnav .dotn { position: absolute; top: -5px; left: 13px; background: #78B7C5; color: #fff; border-radius: 999px; font-size: 9px; font-weight: 600; padding: 0 5px; line-height: 15px; }
+.wdp-pnav .dotn.y { background: #E8C547; color: #4A3D05; }
 .wdp-shade { position: fixed; inset: 0; z-index: 95; background: rgba(28,26,23,.32); }
 .wdp-more { position: fixed; left: 0; right: 0; bottom: -100vh; z-index: 96; max-height: 86vh; display: flex; flex-direction: column; background: #FAF9F6; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.16); transition: bottom .26s cubic-bezier(.32,.72,0,1); padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
 .wdp-more.open { bottom: 0; }
