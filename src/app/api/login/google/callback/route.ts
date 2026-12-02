@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { SESSION_COOKIE, STATE_COOKIE, SESSION_DAYS, allowedEmail, authSecret, createSession } from '@/lib/session'
+import { SESSION_COOKIE, STATE_COOKIE, allowedEmail, authSecret, createSession, nextNightExpiry } from '@/lib/session'
 
 export const dynamic = 'force-dynamic'
 
@@ -53,12 +53,13 @@ export async function GET(req: NextRequest) {
     if (claims.email.toLowerCase() !== allowed) return fail(req, 'not_allowed')
 
     const res = NextResponse.redirect(new URL('/', req.nextUrl.origin))
-    res.cookies.set(SESSION_COOKIE, await createSession(claims.email), {
+    const expiresAt = nextNightExpiry() // 3:00 AM Eastern, signs everyone out nightly
+    res.cookies.set(SESSION_COOKIE, await createSession(claims.email, expiresAt), {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       path: '/',
-      maxAge: SESSION_DAYS * 24 * 60 * 60,
+      maxAge: Math.max(60, expiresAt - Math.floor(Date.now() / 1000)),
     })
     res.cookies.delete({ name: STATE_COOKIE, path: '/api/login/' })
     return res

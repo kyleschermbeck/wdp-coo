@@ -1267,6 +1267,7 @@ export default function SettingsPage() {
             <p style={{ fontFamily: FONT, fontSize: 11, fontWeight: 600, letterSpacing: '0.18em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: '0 0 6px' }}>Operations</p>
             <h1 style={{ fontFamily: SERIF, fontSize: 'clamp(32px,4vw,44px)', fontWeight: 700, color: '#2C2C2C', margin: 0, lineHeight: 1.04 }}>Settings</h1>
           </div>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
           {saveState === 'saving' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 8, background: OATMILK, border: BORDER, marginTop: 8 }}>
               <RefreshCw size={13} color={INK_LIGHT} style={{ animation: 'spin 1s linear infinite' }} />
@@ -1279,6 +1280,13 @@ export default function SettingsPage() {
               <span style={{ fontFamily: FONT, fontSize: 12.5, color: '#2E7D32', fontWeight: 600 }}>Saved</span>
             </div>
           )}
+          {/* Plain form post, so it works without JavaScript. Signs out on this device and returns to the sign-in page. */}
+          <form method="post" action="/api/login/logout" style={{ margin: 0 }}>
+            <button type="submit" style={{ fontFamily: FONT, fontSize: 12.5, fontWeight: 600, color: '#2C2C2C', background: 'transparent', border: BORDER, borderRadius: 8, padding: '8px 14px', marginTop: 8, cursor: 'pointer' }}>
+              Sign out
+            </button>
+          </form>
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 4, borderBottom: '1px solid #D8D2C6' }}>
           {TABS.map(tab => (

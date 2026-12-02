@@ -36,10 +36,28 @@ export function allowedEmail(): string | null {
   return e || null
 }
 
-export async function createSession(email: string): Promise<string> {
+/**
+ * Everyone is signed out every night at 3:00 AM Eastern (the time follows daylight saving).
+ * Returns that moment as unix seconds. A sign-in less than two hours before it lasts until the following night,
+ * so signing in late at night does not cut you off almost immediately.
+ */
+export function nextNightExpiry(nowMs: number = Date.now()): number {
+  const hourEastern = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' })
+  const start = new Date(nowMs)
+  for (let day = 0; day < 4; day++) {
+    // 3:00 AM Eastern is 07:00 UTC in summer time and 08:00 UTC in winter time. Pick the one that reads as 3 in New York.
+    for (const utcHour of [7, 8]) {
+      const t = Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + day, utcHour)
+      if (Number(hourEastern.format(t)) === 3 && t - nowMs > 2 * 60 * 60 * 1000) return Math.floor(t / 1000)
+    }
+  }
+  return Math.floor(nowMs / 1000) + 24 * 60 * 60 // fallback, not expected
+}
+
+export async function createSession(email: string, expUnixSeconds: number = nextNightExpiry() ): Promise<string> {
   const secret = authSecret()
   if (!secret) throw new Error('AUTH_SECRET is missing or too short')
-  const exp = Math.floor(Date.now() / 1000) + SESSION_DAYS * 24 * 60 * 60
+  const exp = expUnixSeconds
   const payload = b64url(enc.encode(JSON.stringify({ email: email.toLowerCase(), exp })))
   const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret), enc.encode(payload))
   return `${payload}.${b64url(sig)}`
@@ -56,7 +74,11 @@ export async function verifySession(token: string | undefined): Promise<string |
     const ok = await crypto.subtle.verify('HMAC', await hmacKey(secret), fromB64url(sig) as BufferSource, enc.encode(payload))
     if (!ok) return null
     const data = JSON.parse(new TextDecoder().decode(fromB64url(payload))) as { email?: string; exp?: number }
-    if (!data.email || !data.exp || data.exp < Math.floor(Date.now() / 1000)) return null
+    const now = Math.floor(Date.now() / 1000)
+    if (!data.email || !data.exp || data.exp < now) return null
+    // Sessions now end the next night at 3 AM Eastern, so none can legitimately run past about 27 hours.
+    // This also retires the 30 day cookies issued before nightly sign-out existed.
+    if (data.exp - now > 27 * 60 * 60) return null
     return data.email === allowed ? data.email : null
   } catch {
     return null
