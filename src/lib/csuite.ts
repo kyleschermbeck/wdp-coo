@@ -1,8 +1,7 @@
-import { createClient } from '@libsql/client'
+import { getDb } from '@/lib/db'
 
-// Read-only access to the published C-Suite state. It lives in its own small database, separate from the
-// COO tool's database, so the key used here (a read-only token) can only read that one row.
-// The C-Suite's publish script is the only writer.
+// The published C-Suite state, kept as ONE row in the COO database (table csuite_snapshots).
+// The app only reads it here. The only writer is the publish route, which needs its own secret.
 
 export interface CsStep { label: string; owner: string | null; done: boolean }
 export interface CsAction {
@@ -22,21 +21,22 @@ export interface CsSnapshot {
 
 export type CsResult =
   | { state: 'ok'; snapshot: CsSnapshot; publishedAt: string }
-  | { state: 'not_configured' }
   | { state: 'empty' }
   | { state: 'error' }
 
+export const SNAPSHOT_TABLE_SQL =
+  'CREATE TABLE IF NOT EXISTS csuite_snapshots (key TEXT PRIMARY KEY, json TEXT NOT NULL, published_at TEXT NOT NULL)'
+
 export async function getCsuiteSnapshot(): Promise<CsResult> {
-  const url = process.env.CSUITE_DATABASE_URL
-  if (!url) return { state: 'not_configured' }
   try {
-    const client = createClient({ url, authToken: process.env.CSUITE_READ_TOKEN })
-    const res = await client.execute({ sql: "SELECT json, published_at FROM snapshots WHERE key = 'today'", args: [] })
-    client.close()
+    const db = await getDb()
+    const res = await db.execute({ sql: "SELECT json, published_at FROM csuite_snapshots WHERE key = 'today'", args: [] })
     const row = res.rows[0]
     if (!row) return { state: 'empty' }
     return { state: 'ok', snapshot: JSON.parse(String(row.json)) as CsSnapshot, publishedAt: String(row.published_at) }
-  } catch {
+  } catch (e) {
+    // The table does not exist until the first publish, which counts as "nothing published yet".
+    if (String((e as Error)?.message ?? e).includes('no such table')) return { state: 'empty' }
     return { state: 'error' }
   }
 }

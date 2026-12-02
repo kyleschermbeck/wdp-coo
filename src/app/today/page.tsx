@@ -83,7 +83,6 @@ export default async function TodayPage() {
 
   if (res.state !== 'ok') {
     const msg = {
-      not_configured: 'The C-Suite connection is not set up yet.',
       empty: 'Nothing has been published yet. Ask Rosemary to publish the C-Suite status.',
       error: 'Could not read the C-Suite status just now. Try again in a minute.',
     }[res.state]
