@@ -41,7 +41,7 @@ yarn-error.log*
 next-env.d.ts
 
 # WDP — local data & secrets (SQLite DBs contain API keys)
-data/
+/data/
 *.db
 
 # misc local files
