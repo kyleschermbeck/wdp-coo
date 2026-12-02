@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 // Step 1 of the sign-in: send the browser to Google. Only the sign-in scopes are requested
 // (openid and email), so this grants no access to Gmail or anything else.
 export async function GET(req: NextRequest) {
-  const clientId = process.env.GOOGLE_CLIENT_ID
+  const clientId = process.env.LOGIN_GOOGLE_CLIENT_ID
   if (!clientId) return NextResponse.redirect(new URL('/login?error=not_configured', req.nextUrl.origin))
 
   const state = randomState()

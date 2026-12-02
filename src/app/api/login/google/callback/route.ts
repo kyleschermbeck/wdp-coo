@@ -13,8 +13,10 @@ function fail(req: NextRequest, code: string) {
 // Google over HTTPS, check it is the one allowed account, then set a signed cookie. Nothing is stored in a database
 // and no token is kept.
 export async function GET(req: NextRequest) {
-  const clientId = process.env.GOOGLE_CLIENT_ID
-  const clientSecret = process.env.GOOGLE_CLIENT_SECRET
+  // Separate from the Gmail client (GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET), so the sign-in can use its own
+  // Google client that has no Gmail access.
+  const clientId = process.env.LOGIN_GOOGLE_CLIENT_ID
+  const clientSecret = process.env.LOGIN_GOOGLE_CLIENT_SECRET
   const allowed = allowedEmail()
   if (!clientId || !clientSecret || !allowed || !authSecret()) return fail(req, 'not_configured')
 
