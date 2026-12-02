@@ -5,7 +5,7 @@ import { getDb } from '@/lib/db'
 
 export interface CsStep { label: string; owner: string | null; done: boolean }
 export interface CsAction {
-  num: number | null; id: string; title: string; kind: string; status: 'waiting-on-you' | 'in-progress' | 'todo' | 'blocked' | 'done'
+  num: number | null; epic?: number | null; attachments?: { title: string; kind: string }[]; id: string; title: string; kind: string; status: 'waiting-on-you' | 'in-progress' | 'todo' | 'blocked' | 'done'
   owner: string; coOwners: string[]; needs: string | null; steps: CsStep[]
 }
 export interface CsPriority {
@@ -18,6 +18,8 @@ export interface CsSnapshot {
   approvals: { section: string; title: string; why: string | null; recommended: string | null }[]
   actions: CsAction[]
   decisions?: { date: string; owner: string; decision: string }[]
+  epics?: { num: number; id: string; title: string; owner: string }[]
+  library?: { title: string; kind: string }[]
 }
 
 export type CsResult =

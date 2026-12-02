@@ -54,6 +54,7 @@ function Row({ a, s, showNeeds = false }: { a: CsAction; s: CsSnapshot; showNeed
           </ul>
         )}
         {next && <p className="pn">Next: {next.label}</p>}
+        {a.attachments && a.attachments.length > 0 && <p className="pn"><b>Attached:</b> {a.attachments.map(x => x.title).join(' · ')}</p>}
       </div>
     </details>
   )
@@ -103,8 +104,7 @@ export default async function TodayPage() {
   const s = res.snapshot
   const ageHours = (Date.now() - new Date(res.publishedAt).getTime()) / 36e5
   const waitingActions = s.actions.filter(a => a.status === 'waiting-on-you')
-  const open = s.actions.filter(a => a.status !== 'done' && a.status !== 'waiting-on-you')
-  const groups: [string, CsAction['status']][] = [['In progress', 'in-progress'], ['To do', 'todo'], ['Blocked', 'blocked']]
+  const openAll = s.actions.filter(a => a.status !== 'done')
   const doneActions = s.actions.filter(a => a.status === 'done')
   const waitingCount = s.approvals.length + waitingActions.length
   const decisions = (s.decisions ?? []).slice(0, 5)
@@ -137,18 +137,25 @@ export default async function TodayPage() {
       <h3 className="sec">Top priorities</h3>
       <div className="two">{s.priorities.map((p, i) => <PriorityCard key={p.id} p={p} n={i + 1} s={s} />)}</div>
 
-      <h3 className="sec">Work <span>{open.length}</span></h3>
-      {groups.map(([label, status]) => {
-        const list = open.filter(a => a.status === status)
-        if (!list.length) return null
+      <h3 className="sec">Work <span>{openAll.length}</span></h3>
+      {(s.epics ?? []).map(e => {
+        const all = s.actions.filter(a => a.epic === e.num)
+        const live = all.filter(a => a.status !== 'done')
+        if (!all.length) return null
+        const steps = all.reduce((n, a) => n + a.steps.length, 0)
+        const done = all.reduce((n, a) => n + a.steps.filter(x => x.done).length, 0)
         return (
-          <div key={status}>
-            <p className="grp">{label} ({list.length})</p>
-            <div className="list">{list.map(a => <Row key={a.id} a={a} s={s} />)}</div>
-          </div>
+          <details className="epic" key={e.id} open={live.length > 0}>
+            <summary>
+              <span className="rl"><b className="tk">{e.id}</b> <span className="rt">{e.title}</span> <span className="mut">{firstName(s.names[e.owner] ?? e.owner)}</span></span>
+              <span className="rr"><span className="rc">{live.length} open{steps ? ` · ${done}/${steps} steps` : ''}</span></span>
+            </summary>
+            {steps > 0 && <div className="prog"><span style={{ width: `${Math.round((done / steps) * 100)}%` }} /></div>}
+            <div className="list" style={{ marginTop: 8 }}>{live.length ? live.map(a => <Row key={a.id} a={a} s={s} />) : <p className="empty">All done.</p>}</div>
+          </details>
         )
       })}
-      {open.length === 0 && <p className="empty">No open work.</p>}
+      {openAll.length === 0 && <p className="empty">No open work.</p>}
       {doneActions.length > 0 && (
         <details className="more">
           <summary>{doneActions.length} done</summary>
