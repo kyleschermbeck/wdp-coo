@@ -12,13 +12,15 @@ import {
   FlaskConical,
   Search,
   MessageCircle,
+  Sun,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { GlobalSearch } from './GlobalSearch'
 
 // ─── Nav definition ───────────────────────────────────────────────────────────
 const nav = [
-  { label: 'Chat',        href: '/chat',      icon: MessageCircle, badgeKey: null as 'inventory' | 'tasks' | 'email' | null },
+  { label: 'Today',       href: '/today',     icon: Sun,           badgeKey: null as 'inventory' | 'tasks' | 'email' | null },
+  { label: 'Chat',       href: '/chat',      icon: MessageCircle, badgeKey: null as 'inventory' | 'tasks' | 'email' | null },
   { label: 'Recipe Lab',  href: '/recipes',   icon: FlaskConical,  badgeKey: null },
   { label: 'Inventory',   href: '/inventory', icon: Package,       badgeKey: 'inventory' as 'inventory' | 'tasks' | 'email' | null },
   { label: 'Email',       href: '/email',     icon: Mail,          badgeKey: 'email' as 'inventory' | 'tasks' | 'email' | null },
@@ -109,7 +111,7 @@ export function Sidebar() {
         flexShrink: 0,
         gap: 10,
       }}>
-        <Link href="/chat" title="Command Center" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 10 }}>
+        <Link href="/today" title="Command Center" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 10 }}>
           {/* Neon W — same as chat page */}
           <div style={{
             width: 28, height: 28,

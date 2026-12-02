@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'WDP Command Center',
     short_name: 'WDP',
     description: 'Weeknight Dinner Party Agentic COO',
-    start_url: '/dashboard',
+    start_url: '/today',
     display: 'standalone',
     background_color: '#D7FF10',
     theme_color: '#D7FF10',

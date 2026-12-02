@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import {
-  MessageCircle, Package, CheckSquare, LayoutDashboard, MoreHorizontal,
+  MessageCircle, Package, CheckSquare, LayoutDashboard, MoreHorizontal, Sun,
   TrendingUp, Users, FileText, BookOpen, Megaphone, Briefcase,
   ChefHat, Settings, Globe, X,
 } from 'lucide-react'
@@ -12,7 +12,7 @@ import { useEffect, useState } from 'react'
 const FONT = "'Jost', system-ui, sans-serif"
 
 const PRIMARY_TABS = [
-  { label: 'Chat',      href: '/chat',      icon: MessageCircle },
+  { label: 'Today',     href: '/today',     icon: Sun },
   { label: 'Tasks',     href: '/tasks',     icon: CheckSquare },
   { label: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { label: 'Inventory', href: '/inventory', icon: Package, badgeKey: 'inventory' as const },
@@ -20,7 +20,8 @@ const PRIMARY_TABS = [
 ]
 
 const ALL_SECTIONS = [
-  { label: 'Chat',        href: '/chat',        icon: MessageCircle,  desc: 'AI assistant' },
+  { label: 'Today',       href: '/today',       icon: Sun,            desc: 'Priorities & what needs you' },
+  { label: 'Chat',       href: '/chat',        icon: MessageCircle,  desc: 'AI assistant' },
   { label: 'Dashboard',   href: '/dashboard',   icon: LayoutDashboard, desc: 'Overview & KPIs' },
   { label: 'Tasks',       href: '/tasks',       icon: CheckSquare,    desc: 'To-dos & projects' },
   { label: 'Inventory',   href: '/inventory',   icon: Package,        desc: 'Stock & products', badgeKey: 'inventory' as const },
@@ -56,7 +57,7 @@ export function BottomNav() {
   useEffect(() => { setDrawerOpen(false) }, [pathname])
 
   const isMoreActive = drawerOpen || ALL_SECTIONS.some(s =>
-    s.href && pathname !== '/chat' && pathname !== '/dashboard' && pathname !== '/tasks' && pathname !== '/inventory' && pathname.startsWith(s.href)
+    s.href && pathname !== '/chat' && pathname !== '/today' && pathname !== '/dashboard' && pathname !== '/tasks' && pathname !== '/inventory' && pathname.startsWith(s.href)
   )
 
   return (
