@@ -491,6 +491,21 @@ function ProductPanel({
   const price = parseFloat(product.price) || 0
   const effectiveCost = isBundle ? bundleCogs : totalCost
   const margin = price > 0 ? ((price - effectiveCost) / price) * 100 : null
+  // Wholesale price comes from the brand settings (Marketing > Strategy), one value everywhere
+  const [wholesalePrice, setWholesalePrice] = useState<number | null>(null)
+  useEffect(() => {
+    let alive = true
+    fetch('/api/marketing/strategy')
+      .then(r => r.json())
+      .then((d: Record<string, string>) => {
+        const n = parseFloat((d?.['brand:wholesale_price'] ?? '$10.00').replace(/[^0-9.]/g, ''))
+        if (alive) setWholesalePrice(Number.isFinite(n) && n > 0 ? n : 10)
+      })
+      .catch(() => { if (alive) setWholesalePrice(10) })
+    return () => { alive = false }
+  }, [])
+  const wholesaleProfit = wholesalePrice != null ? wholesalePrice - effectiveCost : null
+  const wholesaleMargin = wholesalePrice != null && wholesaleProfit != null ? (wholesaleProfit / wholesalePrice) * 100 : null
   const shopifyUrl = `https://admin.shopify.com/store/eiy0fe-13/products/${product.shopify_id}`
   const accent = ACCENT_HEX[product.accent_color ?? 'sage'] ?? '#9BAE9A'
   const [restockAt, setRestockAt] = useState(String(product.reorder_threshold ?? ''))
@@ -927,9 +942,19 @@ function ProductPanel({
             </div>
             {price > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C', ...FONT }}>Margin</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C', ...FONT }}>Margin at retail (${price.toFixed(2)})</span>
                 <span style={{ fontSize: 14, fontWeight: 700, color: margin != null && margin >= 60 ? '#5c8a3f' : '#C27A54', ...FONT }}>
                   {margin != null ? `${margin.toFixed(1)}%` : '—'}
+                  <span style={{ fontSize: 11, fontWeight: 500, color: '#747474', marginLeft: 6 }}>{price - effectiveCost < 0 ? '-' : ''}${Math.abs(price - effectiveCost).toFixed(2)} per jar</span>
+                </span>
+              </div>
+            )}
+            {!isBundle && wholesalePrice != null && (
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C', ...FONT }}>Margin at wholesale (${wholesalePrice.toFixed(2)})</span>
+                <span style={{ fontSize: 14, fontWeight: 700, color: wholesaleMargin != null && wholesaleMargin >= 50 ? '#5c8a3f' : '#C27A54', ...FONT }}>
+                  {wholesaleMargin != null ? `${wholesaleMargin.toFixed(1)}%` : '—'}
+                  <span style={{ fontSize: 11, fontWeight: 500, color: '#747474', marginLeft: 6 }}>{wholesaleProfit != null && wholesaleProfit < 0 ? '-' : ''}${Math.abs(wholesaleProfit ?? 0).toFixed(2)} per jar</span>
                 </span>
               </div>
             )}
