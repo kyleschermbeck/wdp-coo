@@ -218,47 +218,19 @@ function SupplyCombobox({ value, options, onChange, font }: {
   )
 }
 
-// ─── Description editor (rendered HTML preview + raw HTML textarea toggle) ────
+// ─── Description preview (read only; live description changes go through the site change workflow) ────
 
-function DescriptionEditor({ value, onChange, font }: {
+function DescriptionPreview({ value, font }: {
   value: string
-  onChange: (val: string) => void
   font: React.CSSProperties
 }) {
-  const [editing, setEditing] = useState(false)
-
   return (
     <div style={{ marginTop: 8 }}>
-      {editing ? (
-        <>
-          <textarea
-            value={value}
-            onChange={e => onChange(e.target.value)}
-            rows={6}
-            style={{ width: '100%', resize: 'vertical', fontSize: 12.5, ...font, border: '1px solid #D8D2C6', borderRadius: 8, padding: '9px 11px', outline: 'none', boxSizing: 'border-box', color: '#2C2C2C' }}
-          />
-          <button
-            onClick={() => setEditing(false)}
-            style={{ marginTop: 6, fontSize: 11, fontWeight: 600, color: '#3d7684', background: 'none', border: 'none', cursor: 'pointer', padding: 0, ...font }}
-          >
-            ← Back to preview
-          </button>
-        </>
-      ) : (
-        <>
-          <div
-            className="product-desc-preview"
-            dangerouslySetInnerHTML={{ __html: value || '<p style="color:#aaa">No description</p>' }}
-            style={{ fontSize: 13, ...font, color: '#2C2C2C', lineHeight: 1.55 }}
-          />
-          <button
-            onClick={() => setEditing(true)}
-            style={{ marginTop: 8, fontSize: 11, fontWeight: 600, color: '#747474', background: 'none', border: 'none', cursor: 'pointer', padding: 0, ...font }}
-          >
-            Edit HTML ↗
-          </button>
-        </>
-      )}
+      <div
+        className="product-desc-preview"
+        dangerouslySetInnerHTML={{ __html: value || '<p style="color:#aaa">No description</p>' }}
+        style={{ fontSize: 13, ...font, color: '#2C2C2C', lineHeight: 1.55 }}
+      />
     </div>
   )
 }
@@ -288,9 +260,7 @@ function ProductPanel({
   const [editableQty, setEditableQty] = useState(String(Math.max(0, product.shopify_qty)))
   const [editablePrice, setEditablePrice] = useState(product.price ? String(product.price) : '')
   const [weightUnit, setWeightUnit] = useState('lb')
-  const [variantId, setVariantId] = useState('')
   const [shopifySyncing, setShopifySyncing] = useState(false)
-  const shopifyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cogsTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const cogsInitialized = useRef(false)
 
@@ -317,7 +287,6 @@ function ProductPanel({
         const v = raw.variants?.[0]
         if (v) {
           setWeightUnit(v.weight_unit ?? 'lb')
-          setVariantId(String(v.id ?? ''))
         }
       } catch { /* skip */ }
     }
@@ -325,18 +294,6 @@ function ProductPanel({
     setEditablePrice(product.price ? String(product.price) : '')
     setProductStatus(product.status)
   }, [product.shopify_id])
-
-  function patchShopify(body: Record<string, unknown>) {
-    if (shopifyTimer.current) clearTimeout(shopifyTimer.current)
-    shopifyTimer.current = setTimeout(() => {
-      setShopifySyncing(true)
-      fetch(`/api/shopify/products/${product.shopify_id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      }).finally(() => setShopifySyncing(false))
-    }, 800)
-  }
 
   function syncCogs(cost: number) {
     if (!product.inventory_item_id) return
@@ -564,32 +521,16 @@ function ProductPanel({
 
           {/* Status + Bundle toggles */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            {/* Status toggle: Draft ——○—— Active */}
-            <button
-              onClick={() => {
-                const next = productStatus === 'active' ? 'draft' : 'active'
-                setProductStatus(next)
-                onProductUpdate?.({ status: next })
-                patchShopify({ status: next })
-              }}
-              style={{ display: 'flex', alignItems: 'center', gap: 7, background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+            {/* Status: read only. Live status changes go through the site change workflow. */}
+            <div
+              title="Read only. Status changes go through the site change workflow (ask Rosemary or Tess)."
+              style={{ display: 'flex', alignItems: 'center', gap: 7, cursor: 'not-allowed' }}
             >
-              <span style={{ fontSize: 11.5, fontWeight: 700, color: productStatus === 'draft' ? '#C27A54' : 'rgba(116,116,116,0.4)', transition: 'color 0.2s', ...FONT }}>Draft</span>
-              <span style={{
-                display: 'inline-flex', alignItems: 'center',
-                width: 32, height: 18, borderRadius: 999, padding: 2,
-                background: productStatus === 'active' ? '#5c8a3f' : '#C27A54',
-                transition: 'background 0.2s', flexShrink: 0,
-              }}>
-                <span style={{
-                  width: 14, height: 14, borderRadius: 999, background: '#fff',
-                  transform: productStatus === 'active' ? 'translateX(14px)' : 'translateX(0)',
-                  transition: 'transform 0.2s', boxShadow: '0 1px 3px rgba(0,0,0,0.2)',
-                  display: 'block',
-                }} />
+              <span style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', ...FONT }}>Status</span>
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: productStatus === 'active' ? '#5c8a3f' : '#C27A54', ...FONT }}>
+                {productStatus === 'active' ? 'Active' : 'Draft'}
               </span>
-              <span style={{ fontSize: 11.5, fontWeight: 700, color: productStatus === 'active' ? '#5c8a3f' : 'rgba(116,116,116,0.4)', transition: 'color 0.2s', ...FONT }}>Active</span>
-            </button>
+            </div>
 
             {/* Bundle toggle + View in Shopify */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -658,19 +599,18 @@ function ProductPanel({
             </div>
           )}
 
-          {/* Description · two-way sync */}
+          {/* Description: read only. Live description changes go through the site change workflow. */}
           <div>
             <button
               onClick={() => setDescOpen(o => !o)}
               style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'none', border: 'none', cursor: 'pointer', padding: 0, width: '100%', textAlign: 'left' }}
             >
-              <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: 0, ...FONT, flex: 1 }}>Description · Shopify</p>
+              <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: 0, ...FONT, flex: 1 }}>Description · from Shopify · read only</p>
               <span style={{ fontSize: 11, color: 'rgba(116,116,116,0.5)', ...FONT }}>{descOpen ? '▲ collapse' : '▼ expand'}</span>
             </button>
             {descOpen && (
-              <DescriptionEditor
+              <DescriptionPreview
                 value={description}
-                onChange={val => { setDescription(val); patchShopify({ body_html: val }) }}
                 font={FONT}
               />
             )}
@@ -694,25 +634,14 @@ function ProductPanel({
                 <div style={{ padding: '9px 11px', border: '1px solid #D8D2C6', borderRadius: 8, fontSize: 13.5, color: '#2C2C2C', ...FONT }}>{f.val}</div>
               </div>
             ))}
-            {/* Price · editable with Shopify sync */}
+            {/* Price: read only. Live price changes go through the site change workflow. */}
             <div>
-              <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: '0 0 5px', ...FONT }}>Price · Shopify</p>
-              <div style={{ position: 'relative' }}>
-                <span style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', fontSize: 13.5, color: '#2C2C2C', pointerEvents: 'none', ...FONT }}>$</span>
-                <input
-                  type="number" min="0" step="0.01"
-                  value={editablePrice}
-                  onChange={e => {
-                    const val = e.target.value
-                    setEditablePrice(val)
-                    const num = parseFloat(val)
-                    if (!isNaN(num) && variantId) {
-                      onProductUpdate?.({ price: num.toFixed(2) })
-                      patchShopify({ price: num.toFixed(2), variant_id: variantId })
-                    }
-                  }}
-                  style={{ width: '100%', boxSizing: 'border-box', padding: '9px 11px 9px 22px', border: '1px solid #D8D2C6', borderRadius: 8, fontSize: 13.5, color: '#2C2C2C', ...FONT, outline: 'none' }}
-                />
+              <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: '0 0 5px', ...FONT }}>Price · from Shopify</p>
+              <div
+                title="Read only. Price changes go through the site change workflow (ask Rosemary or Tess)."
+                style={{ padding: '9px 11px', border: '1px solid #D8D2C6', borderRadius: 8, fontSize: 13.5, color: '#2C2C2C', background: '#FAFAF8', cursor: 'not-allowed', ...FONT }}
+              >
+                {editablePrice ? '$' + editablePrice : '—'}
               </div>
             </div>
             {/* On-hand qty — editable; updates Shopify + deducts supplies */}
@@ -780,7 +709,7 @@ function ProductPanel({
             </div>
           </div>
           <p style={{ fontSize: 11, color: 'rgba(116,116,116,0.6)', margin: '-8px 0 0', ...FONT }}>
-            Title and SKU are pulled from Shopify — edit there and hit Sync to update. Price, qty, weight, and description sync both ways.
+            Price, status, description, title, and SKU are read only here. To change them on the live store, ask Rosemary or Tess and the change goes through the site change workflow. Stock count, restock level, cost, and card color are still editable.
           </p>
 
           {/* Bundle Components (replaces Ingredients when isBundle) */}

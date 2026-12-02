@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
 import { getShopifyConfig, updateProduct, updateVariantPrice, updateInventoryLevel, fetchLocations } from '@/lib/shopify'
+import { lockedFieldsIn, shopifyEditLockedResponse } from '@/lib/shopify-edit-lock'
 
 interface PatchBody {
   // Shopify product fields
@@ -29,11 +30,19 @@ interface PatchBody {
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params  // shopify_id
+  const body = await req.json() as PatchBody
+
+  // Edit lock: price, status, and description cannot be changed through this route.
+  // A request that includes any of them is rejected whole (nothing is saved), so a
+  // mixed request never half-applies. Allowed fields (stock, cost, reorder level,
+  // accent color, bundle flag) succeed when sent on their own.
+  const blocked = lockedFieldsIn(body)
+  if (blocked.length > 0) return shopifyEditLockedResponse(blocked)
+
   const db = await getDb()
   const config = await getShopifyConfig(db)
   if (!config?.access_token) return NextResponse.json({ error: 'Shopify not connected' }, { status: 400 })
 
-  const body = await req.json() as PatchBody
   const errors: string[] = []
 
   // ── Product fields → Shopify products API ──────────────────────────────────

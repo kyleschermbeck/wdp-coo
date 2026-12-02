@@ -373,7 +373,7 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         JSON.stringify(o.line_items), o.created_at, o.processed_at ?? null,
       ]})
 
-      // Decrement OH for newly-fulfilled orders (idempotent via inventory_deducted flag)
+      // Decrement finished-jar OH for newly-fulfilled orders (idempotent via inventory_deducted flag)
       if (o.fulfillment_status === 'fulfilled') {
         const row = (await db.execute({
           sql: `SELECT inventory_deducted FROM shopify_orders WHERE shopify_id = ?`,
@@ -381,9 +381,6 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         })).rows[0] as unknown as { inventory_deducted: number } | undefined
         if (row && !row.inventory_deducted) {
           try {
-            interface IngRow { supply_id: number; tbsp: number; package_weight: number | null; package_extra_oz: number | null; oz_per_tbsp: number | null; containers_on_hand: number }
-            interface PkgRow { supply_id: number; containers_on_hand: number; is_label: number }
-
             for (const item of o.line_items) {
               if (!item.product_id) continue
               const qty: number = item.quantity ?? 0
@@ -406,50 +403,10 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
                 })
               }
 
-              // Deduct supply ingredients and packaging (assumed packed when fulfilled)
-              const toDeduct: { shopifyId: string; qty: number }[] = components?.length
-                ? components.map(c => ({ shopifyId: c.shopifyId, qty: c.quantity * qty }))
-                : [{ shopifyId: sid, qty }]
-
-              for (const { shopifyId, qty: dqty } of toDeduct) {
-                const ings = (await db.execute({
-                  sql: `SELECT pi.supply_id, pi.tbsp, s.package_weight, s.package_extra_oz, s.oz_per_tbsp, s.containers_on_hand
-                        FROM product_ingredients pi
-                        JOIN supplies s ON s.id = pi.supply_id
-                        WHERE pi.shopify_product_id = ?`,
-                  args: [shopifyId],
-                })).rows as unknown as IngRow[]
-
-                for (const ing of ings) {
-                  const totalOz = (ing.package_weight ?? 0) * 16 + (ing.package_extra_oz ?? 0)
-                  const tbspPerContainer = (totalOz > 0 && ing.oz_per_tbsp) ? totalOz / ing.oz_per_tbsp : null
-                  if (!tbspPerContainer) continue
-                  const containersUsed = (dqty * ing.tbsp) / tbspPerContainer
-                  const newContainers = Math.max(0, (ing.containers_on_hand ?? 0) - containersUsed)
-                  await db.execute({
-                    sql: `UPDATE supplies SET containers_on_hand = ? WHERE id = ?`,
-                    args: [newContainers, ing.supply_id],
-                  })
-                }
-
-                const pkgs = (await db.execute({
-                  sql: `SELECT pp.supply_id, s.containers_on_hand,
-                               CASE WHEN s.name LIKE '%Label%' THEN 1 ELSE 0 END as is_label
-                        FROM product_packaging pp
-                        JOIN supplies s ON s.id = pp.supply_id
-                        WHERE pp.shopify_product_id = ?`,
-                  args: [shopifyId],
-                })).rows as unknown as PkgRow[]
-
-                for (const pkg of pkgs) {
-                  if (pkg.is_label) continue
-                  const newUnits = Math.max(0, (pkg.containers_on_hand ?? 0) - dqty)
-                  await db.execute({
-                    sql: `UPDATE supplies SET containers_on_hand = ? WHERE id = ?`,
-                    args: [newUnits, pkg.supply_id],
-                  })
-                }
-              }
+              // Supplies (ingredients, jars, packaging) are NOT deducted here.
+              // They deduct only when packing is logged (/api/inventory/log-pack and
+              // /api/inventory/log-labeling). Deducting them here as well double counted
+              // supply use from 2026-11-04. Only finished-jar inventory_quantity moves at fulfillment.
             }
             await db.execute({
               sql: `UPDATE shopify_orders SET inventory_deducted = 1 WHERE shopify_id = ?`,
