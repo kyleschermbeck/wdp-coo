@@ -11,10 +11,11 @@ export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET
   const isDev = process.env.NODE_ENV !== 'production'
   const bearerOk = !!secret && req.headers.get('authorization') === `Bearer ${secret}`
-  const fromVercelCron = (req.headers.get('user-agent') ?? '').includes('vercel-cron')
-  // Normal run: the secret, or (when no secret is set) Vercel Cron's user agent. Forced run: secret or dev only.
+  // The login proxy lets this path through because Vercel Cron cannot sign in, so this check is the only gate.
+  // It needs the CRON_SECRET bearer token. The old fallback that trusted a "vercel-cron" user agent is removed,
+  // because anyone can fake that header. Vercel Cron sends the bearer token itself when CRON_SECRET is set.
   const force = new URL(req.url).searchParams.get('force') === '1'
-  const allowed = isDev || bearerOk || (!secret && fromVercelCron && !force)
+  const allowed = isDev || bearerOk
   if (!allowed) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   const result = await runDailyBriefIfDue({ force: force && (isDev || bearerOk) })
   return NextResponse.json(result, { status: result.status === 'failed' ? 500 : 200 })

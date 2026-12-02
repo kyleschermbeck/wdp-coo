@@ -9,6 +9,9 @@ export function ConditionalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const isChat = pathname === '/chat'
 
+  // The sign-in page stands alone: no sidebar, no chat widget, no calls to the app's own APIs.
+  if (pathname.startsWith('/login')) return <>{children}</>
+
   if (isChat) {
     return (
       <>
