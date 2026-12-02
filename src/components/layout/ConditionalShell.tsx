@@ -3,6 +3,7 @@
 import { usePathname } from 'next/navigation'
 import { Sidebar } from './Sidebar'
 import { BottomNav } from './BottomNav'
+import { ReadOnlyNotice } from './ReadOnlyNotice'
 import { ChatWidget } from '@/components/chat/ChatWidget'
 
 export function ConditionalShell({ children }: { children: React.ReactNode }) {
@@ -37,6 +38,7 @@ export function ConditionalShell({ children }: { children: React.ReactNode }) {
         className="flex-1 overflow-auto pb-[72px] md:pb-0"
         style={{ background: 'var(--wdp-ground, #FAF9F6)' }}
       >
+        {(pathname.startsWith('/tasks') || pathname.startsWith('/projects')) && <ReadOnlyNotice />}
         {children}
       </main>
 

@@ -47,6 +47,9 @@ function QuickAdd({ onAdd }: { onAdd: (title: string, priority: string, due_date
     setShowOpts(false)
   }
 
+  // Read only: tasks are created through Rosemary in the Claude chat, so the quick-add box is hidden.
+  return null
+  // eslint-disable-next-line no-unreachable
   return (
     <div style={{
       background: 'var(--wdp-surface, #fff)',
@@ -636,7 +639,7 @@ export default function TasksPage() {
 
             {visible.length === 0 && !loading && (
               <div style={{ textAlign: 'center', padding: '48px 0', color: 'var(--wdp-ink-mid)', fontFamily: FONT, fontSize: 14 }}>
-                {activeCount === 0 ? 'Add your first task above.' : 'No tasks match this filter.'}
+                {activeCount === 0 ? 'No tasks here. Ask Rosemary to add one.' : 'No tasks match this filter.'}
               </div>
             )}
           </>

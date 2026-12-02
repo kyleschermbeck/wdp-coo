@@ -11,12 +11,21 @@ const PUBLIC_PREFIXES = ['/login', '/api/login/']
 const CRON_PREFIX = '/api/cron/'
 const PUBLISH_PATH = '/api/csuite/publish'
 
+// Tasks, projects and everything under them are read only. Changes go through Rosemary in the Claude chat.
+// This blocks every write (POST, PUT, PATCH, DELETE) on those routes, whoever sends it. Reads still work.
+const READ_ONLY_PREFIXES = ['/api/tasks', '/api/projects', '/api/subtasks', '/api/subtask-items', '/api/task-attachments']
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl
 
   if (PUBLIC_PREFIXES.some(p => pathname === p.replace(/\/$/, '') || pathname.startsWith(p))) return NextResponse.next()
   if (pathname.startsWith(CRON_PREFIX)) return NextResponse.next()
   if (pathname === PUBLISH_PATH) return NextResponse.next()
+
+  if (WRITE_METHODS.has(req.method) && READ_ONLY_PREFIXES.some(p => pathname === p || pathname.startsWith(p + '/'))) {
+    return NextResponse.json({ error: 'read_only', message: 'Read only. Ask Rosemary to change this.' }, { status: 403 })
+  }
 
   const configured = !!authSecret() && !!allowedEmail()
 
