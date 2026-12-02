@@ -956,22 +956,7 @@ function WorkTrackingInner() {
           eyebrow="Operations"
           title="Work Tracking"
           meta={`${projects.length} projects · ${activeProjectCount} active`}
-          actions={
-            <>
-              <button
-                onClick={() => { setNtProject(selectedProject ? String(selectedProject.id) : ''); setShowNewTaskModal(true) }}
-                style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '10px 18px', borderRadius: 10, background: '#FBF0E3', color: '#2C2C2C', border: '1px solid #D8D2C6', fontSize: 13, fontWeight: 600, cursor: 'pointer', ...FONT }}
-              >
-                <Plus size={14} /> New Task
-              </button>
-              <button
-                onClick={() => setShowNew(true)}
-                style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '10px 18px', borderRadius: 10, background: '#2C2C2C', color: '#FAF9F6', border: 'none', fontSize: 13, fontWeight: 600, cursor: 'pointer', ...FONT }}
-              >
-                <Plus size={14} /> New Project
-              </button>
-            </>
-          }
+          actions={null /* read only: New Task and New Project are hidden */}
         >
           {overdueTasks > 0 && (
             <StatusRail

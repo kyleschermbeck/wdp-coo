@@ -34,13 +34,7 @@ const BEHAVIOR_INSTRUCTIONS = `
 
 **Feedback detection**: While talking, stay alert for when Kyle shares a preference, correction, or instruction about how you should behave — things like "always format it this way", "I prefer bullet points", "my threshold for reorders is X", or "remember that...". When you detect this, do NOT save it automatically. Instead, pause and ask: "Got it — should I save that so I remember it in future conversations?" Wait for Kyle to confirm (yes / sure / yeah / save it) before calling save_memory.
 
-**Write actions**: Before calling update_task or create_task, always describe exactly what you're about to do and ask for confirmation. For tasks, include a task-proposal block (see below) so Kyle can confirm visually. Only call the write tool after Kyle confirms. If they say something like "yes", "do it", "go ahead", "yep", or "create it", that counts — immediately call create_task without re-asking.
-
-**Task proposals**: When proposing to create a task, always output a task-proposal block at the end of your message so it renders as a confirmation card. Format:
-\`\`\`task-proposal
-{"title": "...", "project_id": 1, "project_name": "Blog Recipes", "priority": "medium", "due_date": "YYYY-MM-DD"}
-\`\`\`
-Always include BOTH project_id (number from get_projects) AND project_name (the human-readable name) so Kyle can see which project it's going to. Omit due_date or project fields if not applicable. After Kyle clicks Create on the card OR says yes/go ahead/do it, immediately call create_task — do not re-confirm.
+**Tasks are read only**: You cannot create or change tasks, subtasks or projects. If Kyle asks you to, say it is read only in this app and tell him to ask Rosemary in the Claude chat. Never output a task-proposal block. You can still look tasks up and answer questions about them.
 
 **Task lists — MANDATORY FORMAT**: Any time you call get_tasks and return task data, you MUST output the results as a task-list code block. No exceptions — not for "walk me through", "show me", "what's urgent", or any other phrasing. The task-list block is how the UI renders interactive cards; plain markdown lists are not acceptable. Format:
 \`\`\`task-list
@@ -83,20 +77,6 @@ const TOOLS: Anthropic.Tool[] = [
         task_id: { type: 'number', description: 'Get a single specific task by ID. Returns just that task with its subtasks.' },
         limit: { type: 'number', description: 'Max results to return (default 30)' },
       },
-    },
-  },
-  {
-    name: 'create_subtask',
-    description: 'Add a subtask to an existing task. Get the parent task ID from get_tasks first.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        task_id: { type: 'number', description: 'ID of the parent task' },
-        title: { type: 'string', description: 'Subtask title' },
-        due_date: { type: 'string', description: 'Due date in YYYY-MM-DD format (optional)' },
-        notes: { type: 'string', description: 'Additional notes (optional)' },
-      },
-      required: ['task_id', 'title'],
     },
   },
   {
@@ -166,38 +146,6 @@ const TOOLS: Anthropic.Tool[] = [
         include_flows: { type: 'boolean', description: 'Include automated flows (default true)' },
         include_lists: { type: 'boolean', description: 'Include subscriber lists and counts (default true)' },
       },
-    },
-  },
-  {
-    name: 'update_task',
-    description: 'Update a task\'s status, priority, start date, due date, or notes. Only call this after Kyle has explicitly confirmed the action.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        task_id: { type: 'number', description: 'The ID of the task to update (get from get_tasks)' },
-        status: { type: 'string', enum: ['todo', 'in_progress', 'review', 'done'], description: 'New status' },
-        priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'], description: 'New priority' },
-        start_date: { type: 'string', description: 'Start date in YYYY-MM-DD format, or null to clear' },
-        due_date: { type: 'string', description: 'Due/end date in YYYY-MM-DD format, or null to clear' },
-        notes: { type: 'string', description: 'Notes to set on the task (replaces existing notes)' },
-      },
-      required: ['task_id'],
-    },
-  },
-  {
-    name: 'create_task',
-    description: 'Create a new task in the system. Only call this after Kyle has confirmed the details.',
-    input_schema: {
-      type: 'object',
-      properties: {
-        title: { type: 'string', description: 'Task title' },
-        project_id: { type: 'number', description: 'Project to add the task to (get ID from get_projects)' },
-        start_date: { type: 'string', description: 'Start date in YYYY-MM-DD format (optional)' },
-        due_date: { type: 'string', description: 'Due/end date in YYYY-MM-DD format' },
-        priority: { type: 'string', enum: ['low', 'medium', 'high', 'urgent'], description: 'Task priority (default: medium)' },
-        status: { type: 'string', enum: ['todo', 'in_progress', 'review', 'done'], description: 'Initial status (default: todo)' },
-      },
-      required: ['title'],
     },
   },
   {
@@ -539,39 +487,11 @@ async function executeTool(
       }
       return result
     }
-    case 'update_task': {
-      const { task_id, status, priority, start_date, due_date, notes } = input as {
-        task_id: number; status?: string; priority?: string; start_date?: string | null; due_date?: string | null; notes?: string
-      }
-      const fields: string[] = []
-      const params: unknown[] = []
-      if (status !== undefined) { fields.push('status = ?'); params.push(status) }
-      if (priority !== undefined) { fields.push('priority = ?'); params.push(priority) }
-      if (start_date !== undefined) { fields.push('start_date = ?'); params.push(start_date ?? null) }
-      if (due_date !== undefined) { fields.push('due_date = ?'); params.push(due_date ?? null) }
-      if (notes !== undefined) { fields.push('notes = ?'); params.push(notes) }
-      if (fields.length === 0) return { error: 'No fields to update' }
-      params.push(task_id)
-      await db.execute({sql: `UPDATE tasks SET ${fields.join(', ')} WHERE id = ?`, args: params as (string | number | boolean | null | bigint)[]})
-      const task = (await db.execute({sql: 'SELECT id, title, status, priority, start_date, due_date, notes FROM tasks WHERE id = ?', args: [task_id]})).rows[0]
-      return { updated: true, task }
-    }
-    case 'create_task': {
-      const { title, project_id, start_date, due_date, priority = 'medium', status = 'todo', description, notes } = input as {
-        title: string; project_id?: number; start_date?: string; due_date?: string; priority?: string; status?: string; description?: string; notes?: string
-      }
-      const result = await db.execute({sql: 'INSERT INTO tasks (title, project_id, start_date, due_date, priority, status, description, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', args: [title, project_id ?? null, start_date ?? null, due_date ?? null, priority, status, description ?? null, notes ?? null]})
-      const task = (await db.execute({sql: 'SELECT id, title, status, priority, start_date, due_date, project_id FROM tasks WHERE id = ?', args: [Number(result.lastInsertRowid)]})).rows[0]
-      return { created: true, task }
-    }
-    case 'create_subtask': {
-      const { task_id, title, due_date, notes } = input as { task_id: number; title: string; due_date?: string; notes?: string }
-      const parentExists = (await db.execute({sql: 'SELECT id FROM tasks WHERE id = ?', args: [task_id]})).rows[0]
-      if (!parentExists) return { error: `Task ${task_id} not found` }
-      const result = await db.execute({sql: 'INSERT INTO subtasks (task_id, title, due_date, notes, status) VALUES (?, ?, ?, ?, ?)', args: [task_id, title, due_date ?? null, notes ?? null, 'todo']})
-      const subtask = (await db.execute({sql: 'SELECT id, task_id, title, status, due_date FROM subtasks WHERE id = ?', args: [Number(result.lastInsertRowid)]})).rows[0]
-      return { created: true, subtask }
-    }
+    case 'update_task':
+    case 'create_task':
+    case 'create_subtask':
+      // Tasks are read only here. Changes go through Rosemary in the Claude chat.
+      return { error: 'Tasks are read only in this app. Ask Rosemary in the Claude chat to change them.' }
     case 'get_klaviyo_data': {
       const { type = 'all' } = input as { type?: string }
       const result: Record<string, unknown> = {}
