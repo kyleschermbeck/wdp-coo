@@ -42,3 +42,27 @@
 .cs details.more>summary{cursor:pointer;font-size:12px;color:var(--blue-fg);margin-top:8px;list-style:none}.cs details.more>summary::-webkit-details-marker{display:none}
 .cs .approval{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--blue);border-radius:var(--r);padding:12px 16px;margin-bottom:10px}.cs .approval p{margin:4px 0;font-size:13px}.cs .approval .title{font-weight:600;font-size:14.5px}
 .cs ul.plain{margin:0;padding-left:18px;font-size:13px}
+/* Today v2: one line per item, details on tap */
+.cs .north{font-family:var(--serif);font-style:italic;font-size:17px;line-height:1.35;margin:0 0 4px;color:var(--fg)}
+.cs .list{display:flex;flex-direction:column;gap:6px}
+.cs details.row{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:0}
+.cs details.row.waiting-on-you{border-left:3px solid var(--blue)}.cs details.row.blocked{border-left:3px solid var(--red)}
+.cs details.row>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;list-style:none}
+.cs details.row>summary::-webkit-details-marker{display:none}
+.cs details.row>summary:hover{background:var(--hover);border-radius:var(--r)}
+.cs .rl{min-width:0;flex:1;font-size:13.5px}.cs .rt{font-weight:600}
+.cs .rr{display:flex;align-items:center;gap:8px;flex:none}
+.cs .rc{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.cs details.row>.need{margin:0 12px 8px}.cs .clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cs details.row[open] .clamp{display:block}
+.cs .rb{padding:0 12px 10px}
+.cs .grp{margin:14px 0 6px;font-size:12px;font-weight:600;color:var(--muted)}
+.cs .nx{font-size:12.5px;margin:4px 0}
+.cs .prio details.more summary{margin-top:6px}
+.cs .prio p{margin:3px 0}
+.cs .prio{padding:12px 14px}
+.cs .dec{list-style:none;margin:0;padding:0;font-size:13px}.cs .dec li{padding:5px 0;border-bottom:1px solid var(--line)}.cs .dec li:last-child{border-bottom:0}
+.cs details.more{margin-top:12px}
+.cs .sec{margin-top:18px}
+.cs .rn{display:block;margin-top:2px;font-size:12px;font-weight:400;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.cs details.row[open] .rn{-webkit-line-clamp:unset;display:block}

@@ -10,52 +10,52 @@ const LANE: Record<string, 'Grow' | 'Build'> = { outreach: 'Grow', sales: 'Grow'
 const STATUS: Record<CsAction['status'], [string, string]> = {
   'waiting-on-you': ['Waiting on you', 'awaiting'], 'in-progress': ['In progress', 'draft'], todo: ['To do', 'old'], blocked: ['Blocked', 'blocked'], done: ['Done', 'approved'],
 }
+const firstName = (n: string) => n.split(' (')[0]
+const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t)
 
 function when(iso: string) {
   const d = new Date(iso)
   return d.toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET'
 }
 
-function Ticket({ a }: { a: CsAction | null }) {
-  if (!a) return null
-  return <b className="tk">{a.num ? `A${a.num}` : ''}</b>
-}
+const Tk = ({ n }: { n: number | null }) => (n ? <b className="tk">A{n}</b> : null)
 
-function ActionCard({ a, s, steps = true }: { a: CsAction; s: CsSnapshot; steps?: boolean }) {
+/** One line per item. Tap to open the steps and details. Steps and details stay hidden until opened. */
+function Row({ a, s, showNeeds = false }: { a: CsAction; s: CsSnapshot; showNeeds?: boolean }) {
   const [label, cls] = STATUS[a.status] ?? STATUS.todo
   const done = a.steps.filter(x => x.done).length
   const next = a.steps.find(x => !x.done)
-  const owners = [a.owner, ...a.coOwners].map(o => s.names[o] ?? o).join(', ')
+  const owners = [a.owner, ...a.coOwners].map(o => firstName(s.names[o] ?? o)).join(', ')
   return (
-    <div className={`act ${a.status}`}>
-      <div className="ah2">
-        <span className="at2"><Ticket a={a} /> {a.title}</span>
-        <span className={`pill ${cls}`}>{label}</span>
+    <details className={`row ${a.status}`}>
+      <summary>
+        <span className="rl">
+          <Tk n={a.num} /> <span className="rt">{a.title}</span>
+          {showNeeds && a.needs && <span className="rn">{a.needs}</span>}
+        </span>
+        <span className="rr">
+          {a.steps.length > 0 && <span className="rc">{done}/{a.steps.length}</span>}
+          <span className={`pill ${cls}`}>{label}</span>
+        </span>
+      </summary>
+      <div className="rb">
+        <p className="am">{a.kind} &middot; {owners}</p>
+        {!showNeeds && a.needs && <p className="need"><b>Needs</b> {a.needs}</p>}
+        {a.steps.length > 0 && (
+          <ul className="stepl">
+            {a.steps.map((x, i) => (
+              <li key={i} className={x.done ? 'done' : ''}>
+                <span className={`cb${x.done ? ' on' : ''}`} />
+                {a.num ? <span className="tk s">{a.num}.{i + 1}</span> : null}
+                <span className="tt">{x.label}</span>
+                {x.owner && <em>{firstName(s.names[x.owner] ?? x.owner)}</em>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {next && <p className="pn">Next: {next.label}</p>}
       </div>
-      <p className="am">{a.kind} &middot; {owners}</p>
-      {a.needs && <p className="need"><b>Needs</b> {a.needs}</p>}
-      {a.steps.length > 0 && (
-        <>
-          <div className="prog"><span style={{ width: `${Math.round((done / a.steps.length) * 100)}%` }} /></div>
-          <p className="pn">{done} of {a.steps.length} steps done{next ? <> &middot; next: {next.label}{next.owner ? ` (${s.names[next.owner] ?? next.owner})` : ''}</> : null}</p>
-          {steps && (
-            <details className="more">
-              <summary>Show steps</summary>
-              <ul className="stepl">
-                {a.steps.map((x, i) => (
-                  <li key={i} className={x.done ? 'done' : ''}>
-                    <span className={`cb${x.done ? ' on' : ''}`} />
-                    {a.num ? <span className="tk s">{a.num}.{i + 1}</span> : null}
-                    <span className="tt">{x.label}</span>
-                    {x.owner && <em>{s.names[x.owner] ?? x.owner}</em>}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
-        </>
-      )}
-    </div>
+    </details>
   )
 }
 
@@ -68,12 +68,17 @@ function PriorityCard({ p, n, s }: { p: CsPriority; n?: number; s: CsSnapshot })
       <div className="prow">{n ? <span className="pn1">{n}</span> : null}<h4>{p.title}</h4></div>
       <p className="mut">
         <span className={`lane ${lane === 'Grow' ? 'grow' : 'build'}`}>{lane}: {p.lane}</span>{' '}
-        <span className="fchip" style={{ ['--hue' as string]: s.hues[p.owner] ?? '#888' }}>{s.names[p.owner] ?? p.owner}</span>
-        {a ? <> <Ticket a={a} /> {a.status.replace(/-/g, ' ')} &middot; {done} of {a.steps.length} steps</> : null}
+        <span className="fchip" style={{ ['--hue' as string]: s.hues[p.owner] ?? '#888' }}>{firstName(s.names[p.owner] ?? p.owner)}</span>
+        {a ? <> <Tk n={a.num} /> {done}/{a.steps.length}</> : null}
       </p>
-      {p.why && <p>{p.why}</p>}
-      {p.nextStep && <p><b>Next:</b> {p.nextStep}</p>}
-      {p.cap && <p><b>Cap:</b> {p.cap}</p>}
+      {p.nextStep && <p className="nx"><b>Next:</b> {p.nextStep}</p>}
+      {(p.why || p.cap) && (
+        <details className="more">
+          <summary>Details</summary>
+          {p.why && <p>{p.why}</p>}
+          {p.cap && <p><b>Cap:</b> {p.cap}</p>}
+        </details>
+      )}
     </div>
   )
 }
@@ -102,38 +107,35 @@ export default async function TodayPage() {
   const groups: [string, CsAction['status']][] = [['In progress', 'in-progress'], ['To do', 'todo'], ['Blocked', 'blocked']]
   const doneActions = s.actions.filter(a => a.status === 'done')
   const waitingCount = s.approvals.length + waitingActions.length
+  const decisions = (s.decisions ?? []).slice(0, 5)
 
   return (
     <div className="cs"><div className="wrap">
       <h1 className="ptitle">Today</h1>
-      <p className="sub">{new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' })}</p>
-      <p className="rbanner"><b>Read only.</b> Ask Rosemary to change this. Last published {when(res.publishedAt)}.</p>
+      <p className="sub">{new Date().toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric' })} &middot; <b>Read only.</b> Ask Rosemary to change this. Published {when(res.publishedAt)}.</p>
       {ageHours > 36 && (
         <p className="rbanner stale"><b>This view is {Math.round(ageHours / 24)} day{Math.round(ageHours / 24) === 1 ? '' : 's'} old.</b> Ask Rosemary to publish the latest.</p>
       )}
 
-      {s.northStar && <div className="box northstar"><h3>This week{s.week ? `, ${s.week}` : ''}</h3><p>{s.northStar}</p></div>}
+      {s.northStar && <p className="north">{s.northStar}</p>}
 
       <h3 className="sec">Waiting on you <span className={waitingCount ? 'blue' : ''}>{waitingCount}</span></h3>
       {waitingCount === 0 && <p className="empty">Nothing is waiting on you.</p>}
-      {s.approvals.map((a, i) => (
-        <div className="approval" key={`ap${i}`}>
-          <p className="title">{a.title}</p>
-          {a.why && <p className="mut">Why: {a.why}</p>}
-          {a.recommended && <p><b>Recommended:</b> {a.recommended}</p>}
-        </div>
-      ))}
-      {waitingActions.map(a => <ActionCard key={a.id} a={a} s={s} steps={false} />)}
+      <div className="list">
+        {s.approvals.map((a, i) => (
+          <details className="row waiting-on-you" key={`ap${i}`}>
+            <summary><span className="rl"><span className="rt">{clip(a.title, 110)}</span></span><span className="rr"><span className="pill awaiting">Approval</span></span></summary>
+            <div className="rb">
+              {a.why && <p className="mut">Why: {a.why}</p>}
+              {a.recommended && <p><b>Recommended:</b> {a.recommended}</p>}
+            </div>
+          </details>
+        ))}
+        {waitingActions.map(a => <Row key={a.id} a={a} s={s} showNeeds />)}
+      </div>
 
       <h3 className="sec">Top priorities</h3>
       <div className="two">{s.priorities.map((p, i) => <PriorityCard key={p.id} p={p} n={i + 1} s={s} />)}</div>
-
-      {s.timeboxed.length > 0 && (
-        <>
-          <h3 className="sec">Time-boxed (supports a priority)</h3>
-          <div className="two">{s.timeboxed.map(p => <PriorityCard key={p.id} p={p} s={s} />)}</div>
-        </>
-      )}
 
       <h3 className="sec">Work <span>{open.length}</span></h3>
       {groups.map(([label, status]) => {
@@ -141,8 +143,8 @@ export default async function TodayPage() {
         if (!list.length) return null
         return (
           <div key={status}>
-            <p className="mut" style={{ margin: '12px 0 6px', fontWeight: 600 }}>{label} ({list.length})</p>
-            {list.map(a => <ActionCard key={a.id} a={a} s={s} />)}
+            <p className="grp">{label} ({list.length})</p>
+            <div className="list">{list.map(a => <Row key={a.id} a={a} s={s} />)}</div>
           </div>
         )
       })}
@@ -150,16 +152,32 @@ export default async function TodayPage() {
       {doneActions.length > 0 && (
         <details className="more">
           <summary>{doneActions.length} done</summary>
-          <ul className="plain" style={{ marginTop: 8 }}>{doneActions.map(a => <li key={a.id}><Ticket a={a} /> {a.title}</li>)}</ul>
+          <ul className="plain" style={{ marginTop: 8 }}>{doneActions.map(a => <li key={a.id}><Tk n={a.num} /> {a.title}</li>)}</ul>
         </details>
       )}
 
-      <h3 className="sec">Parking lot (good ideas, not now)</h3>
-      <div className="box">
-        {s.parkingLot.length
-          ? <ul className="plain">{s.parkingLot.map((x, i) => <li key={i}>{x.idea}{x.lane ? <span className="mut"> {x.lane}</span> : null}</li>)}</ul>
-          : <p className="empty" style={{ border: 0, padding: 0 }}>Empty. Design and brand ideas that do not serve a top priority get parked here instead of started.</p>}
-      </div>
+      {s.timeboxed.length > 0 && (
+        <details className="more">
+          <summary>Time-boxed ({s.timeboxed.length})</summary>
+          <div className="two" style={{ marginTop: 8 }}>{s.timeboxed.map(p => <PriorityCard key={p.id} p={p} s={s} />)}</div>
+        </details>
+      )}
+
+      {decisions.length > 0 && (
+        <>
+          <h3 className="sec">Recently decided</h3>
+          <ul className="dec">
+            {decisions.map((d, i) => <li key={i}><span className="mut">{d.date.slice(5)}</span> {clip(d.decision, 130)} <span className="mut">{d.owner}</span></li>)}
+          </ul>
+        </>
+      )}
+
+      {s.parkingLot.length > 0 && (
+        <details className="more">
+          <summary>Parking lot ({s.parkingLot.length})</summary>
+          <ul className="plain" style={{ marginTop: 8 }}>{s.parkingLot.map((x, i) => <li key={i}>{x.idea}{x.lane ? <span className="mut"> {x.lane}</span> : null}</li>)}</ul>
+        </details>
+      )}
     </div></div>
   )
 }

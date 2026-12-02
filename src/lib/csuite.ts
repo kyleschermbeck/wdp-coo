@@ -17,6 +17,7 @@ export interface CsSnapshot {
   priorities: CsPriority[]; timeboxed: CsPriority[]; parkingLot: { idea: string; lane: string | null }[]
   approvals: { section: string; title: string; why: string | null; recommended: string | null }[]
   actions: CsAction[]
+  decisions?: { date: string; owner: string; decision: string }[]
 }
 
 export type CsResult =
