@@ -5,7 +5,8 @@ import { SNAPSHOT_TABLE_SQL } from '@/lib/csuite'
 
 export const dynamic = 'force-dynamic'
 
-const MAX_BYTES = 1_000_000
+// Version 2 carries every document's text, so it can be a few hundred KB. Vercel caps a request at 4.5 MB.
+const MAX_BYTES = 4_000_000
 
 // Receives the C-Suite snapshot from Rosemary's publish script and stores it as one row.
 // The login proxy lets this path through (a script cannot sign in), so this route is its own gate:
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
   let snap: unknown
   try { snap = JSON.parse(text) } catch { return NextResponse.json({ error: 'Not JSON' }, { status: 400 }) }
   const s = snap as { version?: number; generatedAt?: string; priorities?: unknown; actions?: unknown; approvals?: unknown }
-  if (s?.version !== 1 || typeof s.generatedAt !== 'string' || !Array.isArray(s.priorities) || !Array.isArray(s.actions) || !Array.isArray(s.approvals)) {
+  if ((s?.version !== 1 && s?.version !== 2) || typeof s.generatedAt !== 'string' || !Array.isArray(s.priorities) || !Array.isArray(s.actions) || !Array.isArray(s.approvals)) {
     return NextResponse.json({ error: 'Not a C-Suite snapshot' }, { status: 400 })
   }
 

@@ -412,3 +412,42 @@ html[data-density="compact"] nav a { padding-top: 0.375rem !important; padding-b
   }
 
 }
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Option A shell (Kyle, 2026-12-02). Jost everywhere for now; type gets built
+   back up later with Cleo. The !important rule overrides the serif set inline
+   on older screens. Remove this block to bring the old typography back.
+   ─────────────────────────────────────────────────────────────────────────── */
+html body, html body * { font-family: 'Jost', var(--font-body), system-ui, sans-serif !important; }
+html body h1, html body h2, html body h3 { font-style: normal !important; }
+
+.wdp-side { width: 232px; flex-shrink: 0; height: 100%; display: flex; flex-direction: column; background: #fff; border-right: 1px solid #E4DFD3; padding: 14px 10px 10px; overflow: hidden; }
+.wdp-brand { font-weight: 700; font-size: 18px; letter-spacing: .02em; color: #1C1A17; text-decoration: none; padding: 2px 10px 10px; }
+.wdp-brand small { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: #747474; font-weight: 600; margin-left: 7px; }
+.wdp-search { padding: 0 2px 6px; }
+.wdp-navlist { flex: 1; overflow-y: auto; }
+.wdp-grp { font-size: 10.5px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #747474; padding: 12px 10px 4px; }
+.wdp-nav { display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 10px; border-radius: 7px; font-size: 13.5px; color: #1C1A17; text-decoration: none; }
+.wdp-nav svg { color: #9A948A; flex-shrink: 0; }
+.wdp-nav .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdp-nav:hover { background: #F4F1EA; }
+.wdp-nav.on { background: #EDE9DF; font-weight: 600; }
+.wdp-nav.on svg { color: #1C1A17; }
+.wdp-bd { font-size: 10.5px; font-weight: 600; background: #E7F3F6; color: #2A6575; border-radius: 999px; padding: 1px 8px; }
+.wdp-bd.y { background: #FBF1C4; color: #6B5A10; }
+.wdp-foot { border-top: 1px solid #E4DFD3; padding-top: 6px; margin-top: 6px; }
+
+.wdp-pnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 90; display: flex; background: #fff; border-top: 1px solid #E4DFD3; padding: 4px 2px calc(6px + env(safe-area-inset-bottom)); }
+.wdp-pnav a, .wdp-pnav button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 0 2px; font-size: 10.5px; font-weight: 500; color: #747474; text-decoration: none; background: none; border: 0; -webkit-tap-highlight-color: transparent; }
+.wdp-pnav .on { color: #1C1A17; font-weight: 600; }
+.wdp-pnav .ic { position: relative; display: flex; }
+.wdp-pnav .dotn { position: absolute; top: -5px; left: 13px; background: #78B7C5; color: #fff; border-radius: 999px; font-size: 9px; font-weight: 600; padding: 0 5px; line-height: 15px; }
+.wdp-shade { position: fixed; inset: 0; z-index: 95; background: rgba(28,26,23,.32); }
+.wdp-more { position: fixed; left: 0; right: 0; bottom: -100vh; z-index: 96; max-height: 86vh; display: flex; flex-direction: column; background: #FAF9F6; border-radius: 18px 18px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.16); transition: bottom .26s cubic-bezier(.32,.72,0,1); padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+.wdp-more.open { bottom: 0; }
+.wdp-grab { width: 40px; height: 4px; border-radius: 9px; background: #D8D2C6; margin: 8px auto 0; }
+.wdp-more-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 18px 6px; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #747474; }
+.wdp-more-head button { background: none; border: 0; color: #747474; padding: 6px; }
+.wdp-more-body { overflow-y: auto; padding: 0 10px 12px; }
+.wdp-more .wdp-nav { padding: 11px 12px; font-size: 15px; }
+@media (min-width: 768px) { .wdp-pnav, .wdp-more, .wdp-shade { display: none; } }
