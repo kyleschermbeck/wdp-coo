@@ -9,6 +9,13 @@ import type { OrderMargin } from '@/lib/orderMargin'
 
 const FONT: React.CSSProperties = { fontFamily: "'Jost', system-ui, sans-serif" }
 const usd = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
+const LABEL_NOTE: Record<string, string> = {
+  quote: 'Shopify shipping quote at checkout',
+  'hand-delivered': 'Delivered in person, no label',
+  faire: 'Faire or the retailer pays shipping',
+  'no shipping': 'No shipping on this order',
+  'not synced': 'Not counted until the next Sync',
+}
 
 export function OrderMarginPanel({ orderNumber }: { orderNumber: number | null | undefined }) {
   const [state, setState] = useState<{ n: number; m: OrderMargin | null } | null>(null)
@@ -41,8 +48,8 @@ export function OrderMarginPanel({ orderNumber }: { orderNumber: number | null |
     } finally { setSaving(false) }
   }
 
-  const good = m.margin >= 0
-  const pct = m.marginPct != null ? `${(m.marginPct * 100).toFixed(1)}%` : null
+  const good = m.marginAfter >= 0
+  const pct = m.marginAfterPct != null ? `${(m.marginAfterPct * 100).toFixed(1)}%` : null
   const isFaire = m.channel.startsWith('Faire')
   const row = (label: string, val: string, sub?: string, strong?: boolean) => (
     <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, padding: '5px 0', borderBottom: '1px solid rgba(216,210,198,0.4)' }}>
@@ -53,13 +60,13 @@ export function OrderMarginPanel({ orderNumber }: { orderNumber: number | null |
   return (
     <div style={{ background: '#fff', border: '1px solid rgba(216,210,198,0.7)', borderRadius: 10, padding: '14px 16px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
-        <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: 0, ...FONT }}>Margin before shipping</p>
+        <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: 0, ...FONT }}>Margin after shipping</p>
         <span style={{ fontSize: 10.5, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'rgba(61,118,132,0.1)', color: '#3d7684', ...FONT }}>{m.channel}</span>
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 24, fontWeight: 700, color: good ? '#5c8a3f' : '#C94040', fontVariantNumeric: 'tabular-nums', ...FONT }}>{usd(m.margin)}</span>
+        <span style={{ fontSize: 24, fontWeight: 700, color: good ? '#5c8a3f' : '#C94040', fontVariantNumeric: 'tabular-nums', ...FONT }}>{usd(m.marginAfter)}</span>
         {pct && <span style={{ fontSize: 13, fontWeight: 600, color: '#747474', ...FONT }}>{pct}</span>}
-        {m.perJar != null && <span style={{ fontSize: 12, color: '#747474', ...FONT }}>{usd(m.perJar)} a jar · {m.jars} {m.jars === 1 ? 'jar' : 'jars'}</span>}
+        {m.perJarAfter != null && <span style={{ fontSize: 12, color: '#747474', ...FONT }}>{usd(m.perJarAfter)} a jar · {m.jars} {m.jars === 1 ? 'jar' : 'jars'}</span>}
       </div>
       {m.tags.length > 0 && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
@@ -69,7 +76,10 @@ export function OrderMarginPanel({ orderNumber }: { orderNumber: number | null |
       {row('Revenue after discounts', usd(m.revenue), 'No tax or shipping')}
       {row('Product cost', `-${usd(m.productCost)}`, m.costLines.map(c => `${c.jars} ${c.title}${c.costEach != null ? ` @ ${usd(c.costEach)}` : ' (no cost)'}`).join(', '))}
       {m.fees.map(f => row(f.label, f.amount ? `-${usd(f.amount)}` : usd(0), f.source === 'faire' ? 'From the Faire order details' : f.source === 'override' ? 'Marked in this app' : undefined))}
-      {row('Margin', usd(m.margin), undefined, true)}
+      {row('Margin before shipping', usd(m.margin))}
+      {m.labelSource !== 'faire' && row('Shipping the customer paid', usd(m.shippingPaid))}
+      {row('Shipping label', m.labelCost ? `-${usd(m.labelCost)}` : usd(0), LABEL_NOTE[m.labelSource] + (m.labelSource === 'quote' ? ' (estimate)' : ''))}
+      {row('Margin after shipping', usd(m.marginAfter), undefined, true)}
       {isFaire && (
         <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, fontSize: 12, color: '#2C2C2C', cursor: saving ? 'wait' : 'pointer', ...FONT }}>
           <input type="checkbox" checked={m.referred} disabled={saving} onChange={e => setReferred(e.target.checked)} />
@@ -78,7 +88,7 @@ export function OrderMarginPanel({ orderNumber }: { orderNumber: number | null |
         </label>
       )}
       <p style={{ fontSize: 11, color: '#747474', margin: '8px 0 0', ...FONT }}>
-        Shipping the customer paid: {usd(m.shippingPaid)}. Label cost is not tracked yet, so it is left out. Costs are today&apos;s cost per jar.
+        Costs are today&apos;s cost per jar.
       </p>
       {m.notes.map(n => <p key={n} style={{ fontSize: 11, color: '#6B5A10', margin: '4px 0 0', ...FONT }}>{n}</p>)}
     </div>

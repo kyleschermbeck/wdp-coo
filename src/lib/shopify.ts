@@ -55,6 +55,24 @@ export interface ShopifyOrder {
   payment_gateway_names?: string[]
   current_subtotal_price?: string | null
   current_total_price?: string | null
+  // Automatic discounts (e.g. FRIENDS&FAMILYSHIPPING) only show here, not in discount_codes.
+  discount_applications?: ShopifyDiscountApplication[]
+}
+
+export interface ShopifyDiscountApplication {
+  target_type: string            // 'line_item' | 'shipping_line'
+  type?: string                  // 'automatic' | 'discount_code' | 'manual' | 'script'
+  title?: string
+  code?: string
+  description?: string
+}
+
+/** Names of the discounts that took money off shipping, e.g. ["FRIENDS&FAMILYSHIPPING"]. */
+export function shippingDiscountNames(apps: ShopifyDiscountApplication[] | undefined): string[] {
+  return (apps ?? [])
+    .filter(d => d.target_type === 'shipping_line')
+    .map(d => String(d.title || d.code || d.description || '').trim())
+    .filter(Boolean)
 }
 
 export interface ShopifyProductVariant {
@@ -323,6 +341,22 @@ export async function updateCustomer(
 
 // ─── Sync ─────────────────────────────────────────────────────────────────────
 
+async function backfillOrderDetails(db: Client, config: ShopifyConfig) {
+  const missing = (await db.execute({ sql: `SELECT shopify_id FROM shopify_orders WHERE shipping_discounts IS NULL OR order_name IS NULL`, args: [] })).rows as unknown as { shopify_id: string }[]
+  for (let i = 0; i < missing.length; i += 250) {
+    const ids = missing.slice(i, i + 250).map(r => String(r.shopify_id)).join(',')
+    const res = await shopifyFetch(config, `/orders.json?status=any&limit=250&ids=${ids}&fields=id,name,discount_applications`)
+    if (!res.ok) { console.warn('[Shopify sync] Order detail backfill skipped:', res.status); return }
+    const { orders } = await res.json() as { orders: Pick<ShopifyOrder, 'id' | 'name' | 'discount_applications'>[] }
+    for (const o of orders) {
+      await db.execute({
+        sql: `UPDATE shopify_orders SET shipping_discounts = ?, order_name = COALESCE(order_name, ?) WHERE shopify_id = ?`,
+        args: [JSON.stringify(shippingDiscountNames(o.discount_applications)), o.name ?? null, String(o.id)],
+      })
+    }
+  }
+}
+
 export async function syncShopifyData(db: Client): Promise<SyncResult> {
   const config = await getShopifyConfig(db)
   if (!config) throw new Error('Shopify not configured')
@@ -331,7 +365,7 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
   try { await db.execute({ sql: `ALTER TABLE shopify_orders ADD COLUMN inventory_deducted INTEGER NOT NULL DEFAULT 0`, args: [] }) } catch { /* already exists */ }
   // Margin per order (A16): order details Faire fills in, and what is left after refunds.
   // The live database skips initSchema, so these are added here (safe no-op if present).
-  for (const col of ['order_name TEXT', 'note_attributes TEXT', 'source_name TEXT', 'tags TEXT', 'payment_gateways TEXT', 'current_subtotal_price REAL', 'current_total_price REAL']) {
+  for (const col of ['order_name TEXT', 'note_attributes TEXT', 'source_name TEXT', 'tags TEXT', 'payment_gateways TEXT', 'current_subtotal_price REAL', 'current_total_price REAL', 'shipping_discounts TEXT']) {
     try { await db.execute({ sql: `ALTER TABLE shopify_orders ADD COLUMN ${col}`, args: [] }) } catch { /* already exists */ }
   }
 
@@ -347,8 +381,9 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         (shopify_id, order_number, email, total_price, subtotal_price, total_tax,
          total_discounts, total_shipping, discount_codes, financial_status,
          fulfillment_status, line_items, created_at, processed_at,
-         note_attributes, source_name, tags, payment_gateways, current_subtotal_price, current_total_price, order_name)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         note_attributes, source_name, tags, payment_gateways, current_subtotal_price, current_total_price, order_name,
+         shipping_discounts)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(shopify_id) DO UPDATE SET
         order_number = excluded.order_number,
         email = excluded.email,
@@ -370,6 +405,7 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         current_subtotal_price = excluded.current_subtotal_price,
         current_total_price = excluded.current_total_price,
         order_name = excluded.order_name,
+        shipping_discounts = excluded.shipping_discounts,
         synced_at = datetime('now')
     `
 
@@ -389,6 +425,7 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         o.current_subtotal_price != null ? parseFloat(o.current_subtotal_price) : null,
         o.current_total_price != null ? parseFloat(o.current_total_price) : null,
         o.name ?? null,
+        JSON.stringify(shippingDiscountNames(o.discount_applications)),
       ]})
 
       // Settle newly-fulfilled orders once (inventory_deducted flag). Logged jars leave On Hand;
@@ -403,6 +440,10 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
       }
     }
     ordersCount = orders.length
+
+    // Orders older than 90 days are not refetched above. Fill in their shipping discounts and
+    // Shopify names once, so after-shipping margin and order names cover every stored order.
+    try { await backfillOrderDetails(db, config) } catch (e) { console.warn("[Shopify sync] Order detail backfill failed:", (e as Error).message) }
   } catch (err) {
     console.warn('[Shopify sync] Orders skipped (missing read_all_orders scope?):', (err as Error).message)
   }

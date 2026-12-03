@@ -21,16 +21,20 @@ export interface MarginOrderRowOut {
   fees: number
   margin: number
   marginPct: number | null
+  shipping: number
+  labelSource: string
+  marginAfter: number
+  marginAfterPct: number | null
   estimate: boolean
   tags: string[]
 }
 
-export interface ChannelTotal { channel: Channel; orders: number; jars: number; revenue: number; margin: number; marginPct: number | null }
-export interface WeekPoint { weekStart: string; orders: number; jars: number; revenue: number; margin: number; marginPct: number | null }
+export interface ChannelTotal { channel: Channel; orders: number; jars: number; revenue: number; margin: number; marginPct: number | null; shipping: number; marginAfter: number; marginAfterPct: number | null }
+export interface WeekPoint { weekStart: string; orders: number; jars: number; revenue: number; margin: number; marginPct: number | null; shipping: number; marginAfter: number; marginAfterPct: number | null }
 
 export interface MarginSummary {
   days: number | null
-  totals: { orders: number; jars: number; revenue: number; productCost: number; fees: number; margin: number; marginPct: number | null; perJar: number | null }
+  totals: { orders: number; jars: number; revenue: number; productCost: number; fees: number; margin: number; marginPct: number | null; perJar: number | null; shipping: number; labelCost: number; marginAfter: number; marginAfterPct: number | null; perJarAfter: number | null }
   byChannel: ChannelTotal[]
   weeks: WeekPoint[]
   orders: MarginOrderRowOut[]
@@ -60,6 +64,8 @@ export async function marginSummary(db: Client, days: number | null): Promise<Ma
   const out: MarginOrderRowOut[] = []
   const excluded: { name: string; reason: string }[] = []
   const samples = { orders: 0, jars: 0, cost: 0 }
+  let labelOnSamples = 0
+  let labelTotal = 0
   for (const o of rows) {
     if (cutoff && new Date(o.created_at).getTime() < cutoff) continue
     const name = o.order_name || `#${o.order_number}`
@@ -72,24 +78,27 @@ export async function marginSummary(db: Client, days: number | null): Promise<Ma
     if (String(o.fulfillment_status ?? '') === 'restocked') { excluded.push({ name, reason: 'cancelled' }); continue }
 
     const m = await computeOrderMargin(db, o, ctx)
-    if (m.tags.includes('samples')) { samples.orders++; samples.jars += m.jars; samples.cost += m.productCost; continue }
+    if (m.tags.includes('samples')) { labelOnSamples += m.labelCost; samples.orders++; samples.jars += m.jars; samples.cost += m.productCost; continue }
     const fees = m.fees.reduce((s, f) => s + f.amount, 0)
+    labelTotal += m.labelCost
     out.push({
       orderNumber: Number(o.order_number), shopifyId: String((o as unknown as { shopify_id: string }).shopify_id), name, date: o.created_at, channel: m.channel, jars: m.jars,
       revenue: m.revenue, productCost: m.productCost, fees: r2(fees), margin: m.margin, marginPct: m.marginPct,
+      shipping: m.shipping, labelSource: m.labelSource, marginAfter: m.marginAfter, marginAfterPct: m.marginAfterPct,
       estimate: m.fees.some(f => f.source === 'estimate'), tags: m.tags,
     })
   }
 
-  const sum = (list: MarginOrderRowOut[], k: 'jars' | 'revenue' | 'productCost' | 'fees' | 'margin') => list.reduce((s, x) => s + x[k], 0)
+  const sum = (list: MarginOrderRowOut[], k: 'jars' | 'revenue' | 'productCost' | 'fees' | 'margin' | 'shipping' | 'marginAfter') => list.reduce((s, x) => s + x[k], 0)
   const totalRevenue = sum(out, 'revenue')
   const totalMargin = sum(out, 'margin')
   const totalJars = sum(out, 'jars')
+  const totalAfter = sum(out, 'marginAfter')
 
   const byChannel: ChannelTotal[] = CHANNEL_ORDER.map(ch => {
     const list = out.filter(x => x.channel === ch)
-    const rev = sum(list, 'revenue'), mar = sum(list, 'margin')
-    return { channel: ch, orders: list.length, jars: sum(list, 'jars'), revenue: r2(rev), margin: r2(mar), marginPct: rev > 0 ? mar / rev : null }
+    const rev = sum(list, 'revenue'), mar = sum(list, 'margin'), aft = sum(list, 'marginAfter')
+    return { channel: ch, orders: list.length, jars: sum(list, 'jars'), revenue: r2(rev), margin: r2(mar), marginPct: rev > 0 ? mar / rev : null, shipping: r2(sum(list, 'shipping')), marginAfter: r2(aft), marginAfterPct: rev > 0 ? aft / rev : null }
   }).filter(c => c.orders > 0)
 
   const weekMap = new Map<string, MarginOrderRowOut[]>()
@@ -103,8 +112,8 @@ export async function marginSummary(db: Client, days: number | null): Promise<Ma
     while (d <= end) {
       const k = d.toISOString().slice(0, 10)
       const list = weekMap.get(k) ?? []
-      const rev = sum(list, 'revenue'), mar = sum(list, 'margin')
-      weeks.push({ weekStart: k, orders: list.length, jars: sum(list, 'jars'), revenue: r2(rev), margin: r2(mar), marginPct: rev > 0 ? mar / rev : null })
+      const rev = sum(list, 'revenue'), mar = sum(list, 'margin'), aft = sum(list, 'marginAfter')
+      weeks.push({ weekStart: k, orders: list.length, jars: sum(list, 'jars'), revenue: r2(rev), margin: r2(mar), marginPct: rev > 0 ? mar / rev : null, shipping: r2(sum(list, 'shipping')), marginAfter: r2(aft), marginAfterPct: rev > 0 ? aft / rev : null })
       d.setUTCDate(d.getUTCDate() + 7)
     }
   }
@@ -114,11 +123,13 @@ export async function marginSummary(db: Client, days: number | null): Promise<Ma
     totals: {
       orders: out.length, jars: totalJars, revenue: r2(totalRevenue), productCost: r2(sum(out, 'productCost')), fees: r2(sum(out, 'fees')),
       margin: r2(totalMargin), marginPct: totalRevenue > 0 ? totalMargin / totalRevenue : null, perJar: totalJars > 0 ? r2(totalMargin / totalJars) : null,
+      shipping: r2(sum(out, 'shipping')), labelCost: r2(labelTotal), marginAfter: r2(totalAfter),
+      marginAfterPct: totalRevenue > 0 ? totalAfter / totalRevenue : null, perJarAfter: totalJars > 0 ? r2(totalAfter / totalJars) : null,
     },
     byChannel,
     weeks,
     orders: out,
-    samples: { orders: samples.orders, jars: samples.jars, cost: r2(samples.cost) },
+    samples: { orders: samples.orders, jars: samples.jars, cost: r2(samples.cost + labelOnSamples) },
     excluded,
     estimates: out.filter(x => x.estimate).length,
   }

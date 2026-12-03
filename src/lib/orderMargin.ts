@@ -4,10 +4,19 @@ import type { ShipLineItem } from './shipCatchup'
 // Margin per order (A16), using the definition Kyle approved on 2026-12-01
 // (wdp-c-suite ops/plans/margin-per-order.md):
 //   margin before shipping = revenue after discounts - product cost - fees
-// Revenue excludes tax and shipping. Shipping paid by the customer is shown on its own,
-// because the label cost WDP paid is not stored yet. Costs are today's cost per jar.
+//   margin after shipping  = margin before shipping + shipping the customer paid - label cost
+// Revenue excludes tax and shipping. Costs are today's cost per jar.
+// Label cost (Kyle, 2026-12-02): the shipping price Shopify quoted at checkout, which is what the
+// Shopify Shipping label costs. $0 when the order was delivered in person or picked up (the
+// shipping discounts below), on Faire orders (Faire or the retailer pays), and when the order
+// has no shipping line.
 
 export type Channel = 'Direct site' | 'Faire marketplace' | 'Faire referred' | 'Faire' | 'Direct wholesale'
+
+export type LabelSource = 'quote' | 'hand-delivered' | 'faire' | 'no shipping' | 'not synced'
+
+// Shipping discounts that mean no label was bought (Kyle, 2026-12-02).
+export const HAND_DELIVERED_DISCOUNTS = ['FRIENDS&FAMILYSHIPPING', 'PARTYPEOPLE', 'INPERSONPICKUP']
 
 export interface MarginFee { label: string; amount: number; source: 'faire' | 'estimate' | 'override' }
 export interface MarginCostLine { title: string; jars: number; costEach: number | null }
@@ -22,6 +31,13 @@ export interface OrderMargin {
   perJar: number | null
   jars: number
   shippingPaid: number
+  shippingQuote: number
+  labelCost: number
+  labelSource: LabelSource
+  shipping: number               // shipping paid minus label cost; usually 0, negative when WDP paid the label
+  marginAfter: number            // margin after shipping
+  marginAfterPct: number | null
+  perJarAfter: number | null
   missingCost: string[]
   tags: string[]      // 'samples', 'refunded', 'fees not synced yet'
   notes: string[]
@@ -57,6 +73,8 @@ export interface MarginOrderRow {
   payment_gateways?: string | null
   current_subtotal_price?: number | null
   current_total_price?: number | null
+  total_shipping?: number | null       // shipping quoted at checkout, before shipping discounts
+  shipping_discounts?: string | null   // JSON list of shipping discount names, from the sync
 }
 
 const money = (s: string | undefined) => {
@@ -204,6 +222,27 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow, preloade
 
   const feeTotal = fees.reduce((s, f) => s + f.amount, 0)
   const margin = r2(revenue - productCost - feeTotal)
+
+  // ── Shipping: what the customer paid minus what the label cost WDP ──
+  const shippingQuote = r2(Number(o.total_shipping ?? 0))
+  let shipDiscounts: string[] | null = null
+  try { shipDiscounts = o.shipping_discounts != null ? JSON.parse(o.shipping_discounts) : null } catch { /* empty */ }
+  const discountNames = [...(shipDiscounts ?? []), ...codeNames].map(n => String(n).toUpperCase())
+  let labelSource: LabelSource
+  if (channel.startsWith('Faire')) labelSource = 'faire'
+  else if (discountNames.some(n => HAND_DELIVERED_DISCOUNTS.includes(n))) labelSource = 'hand-delivered'
+  else if (shippingQuote <= 0) labelSource = 'no shipping'
+  // Shipping was discounted but the discount names have not synced yet: every such order so far
+  // was delivered in person, so leave the label out until a sync says otherwise.
+  else if (shipDiscounts === null && shippingPaid + 0.005 < shippingQuote) labelSource = 'not synced'
+  else labelSource = 'quote'
+  const labelCost = labelSource === 'quote' ? shippingQuote : 0
+  const shippingIn = labelSource === 'faire' ? 0 : shippingPaid
+  const shipping = r2(shippingIn - labelCost)
+  if (labelSource === 'not synced') {
+    notes.push(`Shipping was discounted ($${shippingQuote.toFixed(2)} quoted, $${shippingPaid.toFixed(2)} paid). Press Sync so the tool can tell whether it was delivered in person; until then no label cost is counted.`)
+  }
+  const marginAfter = r2(margin + shipping)
   return {
     channel,
     revenue: r2(revenue),
@@ -215,6 +254,13 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow, preloade
     perJar: jarCount > 0 ? r2(margin / jarCount) : null,
     jars: jarCount,
     shippingPaid,
+    shippingQuote,
+    labelCost,
+    labelSource,
+    shipping,
+    marginAfter,
+    marginAfterPct: revenue > 0 ? marginAfter / revenue : null,
+    perJarAfter: jarCount > 0 ? r2(marginAfter / jarCount) : null,
     missingCost,
     tags,
     notes,
