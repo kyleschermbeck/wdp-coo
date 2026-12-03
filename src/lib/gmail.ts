@@ -163,6 +163,38 @@ export async function sendNewEmail(to: string, subject: string, body: string, si
   })
 }
 
+/** The address of the connected Gmail account. */
+export async function gmailAccountEmail(): Promise<string | null> {
+  const gmail = await getGmailClient()
+  if (!gmail) return null
+  const p = await gmail.users.getProfile({ userId: 'me' })
+  return p.data.emailAddress ?? null
+}
+
+/**
+ * Saves an email to the connected account's Drafts folder. It never sends: Kyle opens Drafts,
+ * edits if he wants, and presses Send himself (standing approval, 2026-12-03, ticket A31).
+ * Uses drafts.create only. The body is plain text; line breaks are kept.
+ */
+export async function createDraft(to: string, subject: string, body: string): Promise<{ draftId: string; messageId: string | null }> {
+  const gmail = await getGmailClient()
+  if (!gmail) throw new Error('Gmail is not connected')
+  const encodedSubject = `=?UTF-8?B?${Buffer.from(subject, 'utf-8').toString('base64')}?=`
+  const raw = [
+    `To: ${to}`,
+    `Subject: ${encodedSubject}`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=utf-8',
+    '',
+    toHtmlBody(body),
+  ].join('\r\n')
+  const res = await gmail.users.drafts.create({
+    userId: 'me',
+    requestBody: { message: { raw: Buffer.from(raw).toString('base64url') } },
+  })
+  return { draftId: res.data.id ?? '', messageId: res.data.message?.id ?? null }
+}
+
 export async function sendHtmlEmail(to: string, subject: string, html: string) {
   const gmail = await getGmailClient()
   if (!gmail) throw new Error('Not authenticated')

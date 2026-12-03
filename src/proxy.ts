@@ -6,10 +6,12 @@ import { SESSION_COOKIE, authSecret, allowedEmail, verifySession } from '@/lib/s
 // - /login and /api/login/*: the sign-in itself.
 // - /api/cron/*: Vercel Cron cannot sign in. The route itself requires the CRON_SECRET bearer token.
 // - /api/csuite/publish: Rosemary's publish script cannot sign in. The route itself requires CSUITE_PUBLISH_SECRET.
+// - /api/csuite/gmail-drafts: same secret. It can only create Gmail drafts, never send (ticket A31).
 // Static files (fonts, icons, the manifest) are left out by the matcher.
 const PUBLIC_PREFIXES = ['/login', '/api/login/']
 const CRON_PREFIX = '/api/cron/'
 const PUBLISH_PATH = '/api/csuite/publish'
+const DRAFTS_PATH = '/api/csuite/gmail-drafts'
 
 // Tasks, projects and everything under them are read only. Changes go through Rosemary in the Claude chat.
 // This blocks every write (POST, PUT, PATCH, DELETE) on those routes, whoever sends it. Reads still work.
@@ -21,7 +23,7 @@ export async function proxy(req: NextRequest) {
 
   if (PUBLIC_PREFIXES.some(p => pathname === p.replace(/\/$/, '') || pathname.startsWith(p))) return NextResponse.next()
   if (pathname.startsWith(CRON_PREFIX)) return NextResponse.next()
-  if (pathname === PUBLISH_PATH) return NextResponse.next()
+  if (pathname === PUBLISH_PATH || pathname === DRAFTS_PATH) return NextResponse.next()
 
   if (WRITE_METHODS.has(req.method) && READ_ONLY_PREFIXES.some(p => pathname === p || pathname.startsWith(p + '/'))) {
     return NextResponse.json({ error: 'read_only', message: 'Read only. Ask Rosemary to change this.' }, { status: 403 })
