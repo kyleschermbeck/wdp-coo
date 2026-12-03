@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { OrderName, orderLabel, refreshOrderNames, useOrderNames } from '@/components/OrderName'
 import type { OrderMargin } from '@/lib/orderMargin'
 import { AlertTriangle, RefreshCw, Plus, X, ExternalLink, Pencil, Trash2, Bell, PackagePlus, EyeOff, Eye, Search } from 'lucide-react'
 import { StatusRail } from '@/components/ui/StatusRail'
@@ -2203,6 +2204,7 @@ interface OrderData {
   total_shipping: number
   discount_codes: string
   margin?: OrderMargin | null
+  order_name?: string | null
 }
 
 interface OrderLineItem {
@@ -2258,7 +2260,7 @@ function OrderSidebar({ orderNumber, onClose }: { orderNumber: number; onClose: 
         <div style={{ padding: '22px 24px', borderBottom: '1px solid rgba(216,210,198,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div>
             <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: '0 0 4px', ...FONT }}>Shopify Order</p>
-            <h2 style={{ ...SERIF, fontSize: 22, fontWeight: 700, margin: 0, color: '#2C2C2C' }}>#{orderNumber}</h2>
+            <h2 style={{ ...SERIF, fontSize: 22, fontWeight: 700, margin: 0, color: '#2C2C2C' }}>{order?.order_name || `#${orderNumber}`}</h2>
             {order && (order.first_name || order.last_name) && (
               <p style={{ fontSize: 14, fontWeight: 600, color: '#2C2C2C', margin: '4px 0 0', ...FONT }}>
                 {[order.first_name, order.last_name].filter(Boolean).join(' ')}
@@ -2655,6 +2657,7 @@ export default function InventoryPage() {
   const [ordersLoading, setOrdersLoading] = useState(false)
   const [selectedOrder, setSelectedOrder] = useState<number | null>(null)
   const [reassignModal, setReassignModal] = useState<{ productId: string; title: string; fromOrderNumber: number; fromCanFill: number; toOrderNumber: number | null; qty: number } | null>(null)
+  const orderNames = useOrderNames()
   const [reassigning, setReassigning] = useState(false)
   const [selectedBlend, setSelectedBlend] = useState<{ blend: string; shopifyId: string; canFill: number; jarsNeeded: number } | null>(null)
   const [supplyBreakdown, setSupplyBreakdown] = useState<{ supplyName: string; items: { blend: string; jars: number; tbspPerJar: number; totalTbsp: number }[] } | null>(null)
@@ -2707,6 +2710,7 @@ export default function InventoryPage() {
     setSyncing(true)
     try {
       await fetch('/api/shopify/sync', { method: 'POST' })
+      refreshOrderNames()
       await loadData()
       loadPackQueue()
       loadOrdersAnalysis()
@@ -3272,7 +3276,7 @@ export default function InventoryPage() {
                     </p>
                     {Object.entries(byOrder).map(([n, parts]) => (
                       <p key={n} style={{ fontSize: 12, color: '#2C2C2C', margin: '2px 0 0', ...FONT }}>
-                        <span style={{ fontWeight: 600 }}>#{n}</span> {parts.join(', ')}
+                        <span style={{ fontWeight: 600 }}><OrderName n={n} /></span> {parts.join(', ')}
                       </p>
                     ))}
                   </div>
@@ -3413,7 +3417,7 @@ export default function InventoryPage() {
                       style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 18px', cursor: 'pointer', borderBottom: '1px solid rgba(216,210,198,0.5)', gap: 8, flexWrap: 'wrap' }}
                     >
                       <div className="order-hdr-left" style={{ display: 'flex', alignItems: 'center', gap: 8, flex: '1 1 auto', minWidth: 0 }}>
-                        <span style={{ fontSize: 15, fontWeight: 700, color: '#2C2C2C', flexShrink: 0, ...FONT }}>#{order.orderNumber}</span>
+                        <span style={{ fontSize: 15, fontWeight: 700, color: '#2C2C2C', flexShrink: 0, ...FONT }}><OrderName n={order.orderNumber} /></span>
                         <span className="order-hdr-email" style={{ fontSize: 11, color: '#747474', ...FONT }}>{order.email}</span>
                         <span style={{ fontSize: 11, color: 'rgba(116,116,116,0.5)', flexShrink: 0, ...FONT }}>
                           {new Date(order.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
@@ -3555,7 +3559,7 @@ export default function InventoryPage() {
                   onClick={() => { setBlendOrdersDrawer(null); setSelectedOrder(num) }}
                   style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', borderRadius: 10, background: '#fff', border: '1px solid rgba(216,210,198,0.6)', cursor: 'pointer', textAlign: 'left' }}
                 >
-                  <span style={{ fontSize: 14, fontWeight: 600, color: '#3d7684', ...FONT }}>Order #{num}</span>
+                  <span style={{ fontSize: 14, fontWeight: 600, color: '#3d7684', ...FONT }}>Order <OrderName n={num} /></span>
                   <ExternalLink size={13} color="rgba(116,116,116,0.5)" />
                 </button>
               ))}
@@ -3591,7 +3595,7 @@ export default function InventoryPage() {
                       <button
                         onClick={() => { setPackConfirm(null); setSelectedOrder(a.orderNumber) }}
                         style={{ fontSize: 14, fontWeight: 600, color: '#2C2C2C', ...FONT, background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', textDecoration: 'underline', textDecorationColor: 'rgba(44,44,44,0.25)', textUnderlineOffset: 3 }}
-                      >#{a.orderNumber}</button>
+                      ><OrderName n={a.orderNumber} /></button>
                       {a.alreadyAssigned > 0 && (
                         <div style={{ fontSize: 11, color: '#C27A54', marginTop: 2, ...FONT }}>{a.alreadyAssigned} already assigned</div>
                       )}
@@ -3658,7 +3662,7 @@ export default function InventoryPage() {
             <div style={{ padding: '22px 28px 18px' }}>
               <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: '0 0 4px', ...FONT }}>Reassign packed jars</p>
               <div style={{ fontSize: 18, fontWeight: 700, color: '#2C2C2C', ...FONT }}>{reassignModal.title}</div>
-              <div style={{ fontSize: 12, color: '#747474', marginTop: 2, ...FONT }}>{reassignModal.fromCanFill} jar{reassignModal.fromCanFill !== 1 ? 's' : ''} available from #{reassignModal.fromOrderNumber}</div>
+              <div style={{ fontSize: 12, color: '#747474', marginTop: 2, ...FONT }}>{reassignModal.fromCanFill} jar{reassignModal.fromCanFill !== 1 ? 's' : ''} available from <OrderName n={reassignModal.fromOrderNumber} /></div>
             </div>
             <div style={{ padding: '0 28px 20px', display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div>
@@ -3672,7 +3676,7 @@ export default function InventoryPage() {
                   {(ordersAnalysis ?? [])
                     .filter(o => o.orderNumber !== reassignModal.fromOrderNumber)
                     .map(o => (
-                      <option key={o.orderNumber} value={o.orderNumber}>#{o.orderNumber} — {o.email}</option>
+                      <option key={o.orderNumber} value={o.orderNumber}>{`${orderLabel(orderNames, o.orderNumber)} — ${o.email}`}</option>
                     ))}
                 </select>
               </div>

@@ -47,6 +47,7 @@ export interface ShopifyOrder {
   line_items: ShopifyLineItem[]
   created_at: string
   processed_at: string | null
+  name?: string            // the order name Shopify and Faire show, e.g. "#13109001" or "#K2RZFJBRG3"
   // Kept for margin per order (A16): Faire puts its commission and processing fee in note_attributes.
   note_attributes?: { name: string; value: string }[]
   source_name?: string | null
@@ -330,7 +331,7 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
   try { await db.execute({ sql: `ALTER TABLE shopify_orders ADD COLUMN inventory_deducted INTEGER NOT NULL DEFAULT 0`, args: [] }) } catch { /* already exists */ }
   // Margin per order (A16): order details Faire fills in, and what is left after refunds.
   // The live database skips initSchema, so these are added here (safe no-op if present).
-  for (const col of ['note_attributes TEXT', 'source_name TEXT', 'tags TEXT', 'payment_gateways TEXT', 'current_subtotal_price REAL', 'current_total_price REAL']) {
+  for (const col of ['order_name TEXT', 'note_attributes TEXT', 'source_name TEXT', 'tags TEXT', 'payment_gateways TEXT', 'current_subtotal_price REAL', 'current_total_price REAL']) {
     try { await db.execute({ sql: `ALTER TABLE shopify_orders ADD COLUMN ${col}`, args: [] }) } catch { /* already exists */ }
   }
 
@@ -346,8 +347,8 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         (shopify_id, order_number, email, total_price, subtotal_price, total_tax,
          total_discounts, total_shipping, discount_codes, financial_status,
          fulfillment_status, line_items, created_at, processed_at,
-         note_attributes, source_name, tags, payment_gateways, current_subtotal_price, current_total_price)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         note_attributes, source_name, tags, payment_gateways, current_subtotal_price, current_total_price, order_name)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(shopify_id) DO UPDATE SET
         order_number = excluded.order_number,
         email = excluded.email,
@@ -368,6 +369,7 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         payment_gateways = excluded.payment_gateways,
         current_subtotal_price = excluded.current_subtotal_price,
         current_total_price = excluded.current_total_price,
+        order_name = excluded.order_name,
         synced_at = datetime('now')
     `
 
@@ -386,6 +388,7 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         JSON.stringify(o.payment_gateway_names ?? []),
         o.current_subtotal_price != null ? parseFloat(o.current_subtotal_price) : null,
         o.current_total_price != null ? parseFloat(o.current_total_price) : null,
+        o.name ?? null,
       ]})
 
       // Settle newly-fulfilled orders once (inventory_deducted flag). Logged jars leave On Hand;

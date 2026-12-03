@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { OrderName, refreshOrderNames } from '@/components/OrderName'
 import { cn } from '@/lib/utils'
 import { TrendingUp, TrendingDown, RefreshCw, X, Package, User } from 'lucide-react'
 import { PageHeader } from '@/components/ui/PageHeader'
@@ -242,7 +243,7 @@ function ConfirmModal({
         width: 340, boxShadow: '0 12px 48px rgba(0,0,0,0.14)', border: '1px solid rgba(216,210,198,0.6)',
       }}>
         <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.5)', margin: '0 0 6px', ...FONT }}>
-          Order #{orderNumber}
+          Order <OrderName n={orderNumber} />
         </p>
         <h3 style={{ fontSize: 18, fontWeight: 700, color: '#2C2C2C', margin: '0 0 10px', fontFamily: "'Cormorant Garamond', Georgia, serif" }}>
           {isFulfill ? 'Mark as Fulfilled?' : 'Cancel this Order?'}
@@ -412,7 +413,7 @@ function OrderDetailDrawer({
           <div>
             <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.14em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: '0 0 3px', ...FONT }}>Order</p>
             <h2 style={{ ...SERIF, fontSize: 24, fontWeight: 700, margin: 0, color: '#2C2C2C' }}>
-              #{detail?.order_number ?? '…'}
+              <OrderName n={detail?.order_number} />
             </h2>
           </div>
           <button onClick={onClose} style={{ padding: 8, color: 'rgba(116,116,116,0.5)', background: 'none', border: 'none', cursor: 'pointer', borderRadius: 8 }}>
@@ -621,7 +622,7 @@ function OrderTableRow({ order, onUpdate, onSelect }: { order: OrderRow; onUpdat
       >
         <td className="py-3 pr-4">
           <span className="text-sm font-semibold text-ink-dark tabular-nums" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>
-            #{order.order_number}
+            <OrderName n={order.order_number} />
           </span>
         </td>
         <td className="py-3 pr-4">
@@ -758,6 +759,7 @@ export default function FinancialsPage() {
     setSyncing(true)
     try {
       await fetch('/api/shopify/sync', { method: 'POST' })
+      refreshOrderNames()
       await loadOrders(days)
     } finally {
       setSyncing(false)
