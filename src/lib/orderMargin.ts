@@ -1,5 +1,5 @@
 import type { Client } from '@libsql/client'
-import { jarsInOrder, type ShipLineItem } from './shipCatchup'
+import type { ShipLineItem } from './shipCatchup'
 
 // Margin per order (A16), using the definition Kyle approved on 2026-12-01
 // (wdp-c-suite ops/plans/margin-per-order.md):
@@ -65,7 +65,56 @@ const money = (s: string | undefined) => {
 }
 const r2 = (n: number) => Math.round(n * 100) / 100
 
-export async function computeOrderMargin(db: Client, o: MarginOrderRow): Promise<OrderMargin> {
+/**
+ * Everything the margin math looks up, loaded once. The summary on the Money page scores
+ * every order in a period, so it loads this once instead of querying per order.
+ */
+export interface MarginContext {
+  titleToId: Record<string, string>
+  idToTitle: Record<string, string>
+  comps: Record<string, { sid: string; q: number }[]>
+  cost: Record<string, number | null>
+  faireEmails: Set<string>
+  referred: Set<number>
+}
+
+export async function loadMarginContext(db: Client): Promise<MarginContext> {
+  const products = (await db.execute({ sql: `SELECT sp.shopify_id, sp.title, pl.cost_per_unit FROM shopify_products sp LEFT JOIN product_local pl ON pl.shopify_product_id = sp.shopify_id`, args: [] })).rows as unknown as { shopify_id: string; title: string; cost_per_unit: number | null }[]
+  const ctx: MarginContext = { titleToId: {}, idToTitle: {}, comps: {}, cost: {}, faireEmails: new Set(), referred: new Set() }
+  for (const p of products) {
+    const sid = String(p.shopify_id)
+    ctx.titleToId[p.title] = sid
+    ctx.idToTitle[sid] = p.title
+    ctx.cost[sid] = p.cost_per_unit != null && Number(p.cost_per_unit) > 0 ? Number(p.cost_per_unit) : null
+  }
+  const compRows = (await db.execute({ sql: `SELECT bundle_shopify_id, component_shopify_id, quantity FROM product_bundle_components`, args: [] })).rows as unknown as { bundle_shopify_id: string; component_shopify_id: string; quantity: number }[]
+  for (const r of compRows) (ctx.comps[String(r.bundle_shopify_id)] ??= []).push({ sid: String(r.component_shopify_id), q: Number(r.quantity) })
+  const faire = (await db.execute({ sql: `SELECT email FROM shopify_customers WHERE tags LIKE '%Faire%'`, args: [] })).rows as unknown as { email: string | null }[]
+  for (const f of faire) if (f.email) ctx.faireEmails.add(f.email)
+  try {
+    const ov = (await db.execute({ sql: `SELECT order_number FROM order_margin_overrides WHERE faire_referred = 1`, args: [] })).rows as unknown as { order_number: number }[]
+    for (const r of ov) ctx.referred.add(Number(r.order_number))
+  } catch { /* no overrides table yet */ }
+  return ctx
+}
+
+function expandJars(ctx: MarginContext, items: ShipLineItem[]) {
+  const jars: Record<string, number> = {}
+  const add = (sid: string, q: number) => { if (sid && q > 0) jars[sid] = (jars[sid] ?? 0) + q }
+  for (const item of items) {
+    const qty = item.quantity ?? 0
+    if (!qty) continue
+    const picks = (item.properties ?? []).filter(p => !p.name.startsWith('_'))
+    if (picks.length) { for (const p of picks) add(ctx.titleToId[p.name] ?? '', parseInt(p.value) || 0); continue }
+    const sid = item.product_id ? String(item.product_id) : ''
+    if (ctx.comps[sid]?.length) { for (const c of ctx.comps[sid]) add(c.sid, c.q * qty); continue }
+    add(sid, qty)
+  }
+  return jars
+}
+
+export async function computeOrderMargin(db: Client, o: MarginOrderRow, preloaded?: MarginContext): Promise<OrderMargin> {
+  const ctx = preloaded ?? await loadMarginContext(db)
   const notes: string[] = []
   const tags: string[] = []
   let items: ShipLineItem[] = []
@@ -85,15 +134,10 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow): Promise
   let isFaire = (o.source_name ?? '').toLowerCase() === 'faire' || /\bfaire\b/i.test(o.tags ?? '') || !!attr('Faire order number')
   if (!isFaire && o.email && attrs === null) {
     // Not synced with the new fields yet: fall back to the customer's Faire tag.
-    const t = (await db.execute({ sql: `SELECT tags FROM shopify_customers WHERE email = ?`, args: [o.email] })).rows[0] as unknown as { tags: string | null } | undefined
-    isFaire = /\bfaire\b/i.test(t?.tags ?? '')
+    isFaire = ctx.faireEmails.has(o.email)
   }
 
-  let referred = false
-  try {
-    const ov = (await db.execute({ sql: `SELECT faire_referred FROM order_margin_overrides WHERE order_number = ?`, args: [o.order_number] })).rows[0] as unknown as { faire_referred: number } | undefined
-    referred = !!ov?.faire_referred
-  } catch { /* no overrides table yet */ }
+  const referred = ctx.referred.has(Number(o.order_number))
 
   const fees: MarginFee[] = []
   let channel: Channel
@@ -136,14 +180,14 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow): Promise
   }
 
   // ── Product cost: today's cost per jar; bundles and Build A Bundle expand to their jars ──
-  const { jars, idToTitle } = await jarsInOrder(db, items, i => i.quantity ?? 0)
+  const jars = expandJars(ctx, items)
+  const idToTitle = ctx.idToTitle
   const costLines: MarginCostLine[] = []
   const missingCost: string[] = []
   let productCost = 0
   let jarCount = 0
   for (const [sid, n] of Object.entries(jars)) {
-    const row = (await db.execute({ sql: `SELECT cost_per_unit FROM product_local WHERE shopify_product_id = ?`, args: [sid] })).rows[0] as unknown as { cost_per_unit: number | null } | undefined
-    const c = row?.cost_per_unit != null && Number(row.cost_per_unit) > 0 ? Number(row.cost_per_unit) : null
+    const c = ctx.cost[sid] ?? null
     const title = idToTitle[sid] ?? `Product ${sid}`
     costLines.push({ title, jars: n, costEach: c })
     jarCount += n

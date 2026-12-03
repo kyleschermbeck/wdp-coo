@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { MarginSection } from '@/components/MarginSection'
 import { OrderMarginPanel } from '@/components/OrderMarginPanel'
 import { OrderName, refreshOrderNames } from '@/components/OrderName'
 import { cn } from '@/lib/utils'
@@ -1051,6 +1052,9 @@ export default function FinancialsPage() {
                   </div>
                 )
               })()}
+
+              {/* Margin per order (A16) */}
+              <MarginSection days={days} onOpenOrder={id => setSelectedOrderId(id)} />
 
               {/* Revenue by product */}
               <div className="bg-white rounded-xl border border-mushroom/50 p-6">
