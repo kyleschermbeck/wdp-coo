@@ -1,0 +1,151 @@
+import type { Client } from '@libsql/client'
+import { jarsInOrder, type ShipLineItem } from './shipCatchup'
+
+// Margin per order (A16), using the definition Kyle approved on 2026-12-01
+// (wdp-c-suite ops/plans/margin-per-order.md):
+//   margin before shipping = revenue after discounts - product cost - fees
+// Revenue excludes tax and shipping. Shipping paid by the customer is shown on its own,
+// because the label cost WDP paid is not stored yet. Costs are today's cost per jar.
+
+export type Channel = 'Direct site' | 'Faire marketplace' | 'Faire referred' | 'Faire' | 'Direct wholesale'
+
+export interface MarginFee { label: string; amount: number; source: 'faire' | 'estimate' }
+export interface MarginCostLine { title: string; jars: number; costEach: number | null }
+export interface OrderMargin {
+  channel: Channel
+  revenue: number
+  productCost: number
+  costLines: MarginCostLine[]
+  fees: MarginFee[]
+  margin: number
+  marginPct: number | null
+  perJar: number | null
+  jars: number
+  shippingPaid: number
+  missingCost: string[]
+  tags: string[]      // 'samples', 'refunded', 'fees not synced yet'
+  notes: string[]
+}
+
+// Placeholder card rate until Kyle confirms the Shopify Payments rate (plan section 5).
+export const CARD_RATE = 0.029
+export const CARD_FIXED = 0.30
+
+export interface MarginOrderRow {
+  order_number: number
+  email?: string | null
+  subtotal_price: number
+  total_price: number
+  total_tax: number
+  financial_status?: string | null
+  discount_codes?: string | null
+  line_items: string
+  note_attributes?: string | null
+  source_name?: string | null
+  tags?: string | null
+  payment_gateways?: string | null
+  current_subtotal_price?: number | null
+  current_total_price?: number | null
+}
+
+const money = (s: string | undefined) => {
+  const m = (s ?? '').match(/\$\s?([0-9][0-9,]*\.?[0-9]*)/)
+  return m ? parseFloat(m[1].replace(/,/g, '')) : null
+}
+const r2 = (n: number) => Math.round(n * 100) / 100
+
+export async function computeOrderMargin(db: Client, o: MarginOrderRow): Promise<OrderMargin> {
+  const notes: string[] = []
+  const tags: string[] = []
+  let items: ShipLineItem[] = []
+  try { items = JSON.parse(o.line_items) } catch { /* empty */ }
+  let attrs: { name: string; value: string }[] | null = null
+  try { attrs = o.note_attributes ? JSON.parse(o.note_attributes) : null } catch { attrs = null }
+  let codes: { code: string }[] = []
+  try { codes = JSON.parse(o.discount_codes ?? '[]') } catch { /* empty */ }
+  const codeNames = codes.map(c => String(c.code ?? '').toUpperCase())
+
+  const revenue = Number(o.current_subtotal_price ?? o.subtotal_price ?? 0)
+  const charged = Number(o.current_total_price ?? o.total_price ?? 0)
+  const shippingPaid = Math.max(0, r2(charged - revenue - Number(o.total_tax ?? 0)))
+
+  // ── Channel ──
+  const attr = (name: string) => attrs?.find(a => a.name.toLowerCase() === name.toLowerCase())?.value
+  let isFaire = (o.source_name ?? '').toLowerCase() === 'faire' || /\bfaire\b/i.test(o.tags ?? '') || !!attr('Faire order number')
+  if (!isFaire && o.email && attrs === null) {
+    // Not synced with the new fields yet: fall back to the customer's Faire tag.
+    const t = (await db.execute({ sql: `SELECT tags FROM shopify_customers WHERE email = ?`, args: [o.email] })).rows[0] as unknown as { tags: string | null } | undefined
+    isFaire = /\bfaire\b/i.test(t?.tags ?? '')
+  }
+
+  const fees: MarginFee[] = []
+  let channel: Channel
+  if (isFaire) {
+    const commissionText = attr('Faire commission')
+    const processingText = attr('Faire payment processing fee')
+    const commission = money(commissionText)
+    const processing = money(processingText)
+    if (commission !== null || processing !== null) {
+      channel = commission ? 'Faire marketplace' : 'Faire referred'
+      fees.push({ label: commission ? `Faire commission${commissionText?.includes('new customer') ? ' (incl. $10 new customer fee)' : ''}` : 'Faire commission (referred, 0%)', amount: commission ?? 0, source: 'faire' })
+      if (processing !== null) fees.push({ label: 'Faire processing', amount: processing, source: 'faire' })
+    } else if (revenue <= 0) {
+      channel = 'Faire'
+    } else {
+      channel = 'Faire'
+      tags.push('fees not synced yet')
+      notes.push('Faire fees come from the Shopify order details, which arrive with the next Shopify sync. Until then this assumes a marketplace order: 15% commission plus 3.5% + $0.30 processing.')
+      fees.push({ label: 'Faire commission (estimate)', amount: r2(revenue * 0.15), source: 'estimate' })
+      fees.push({ label: 'Faire processing (estimate)', amount: r2(revenue * 0.035 + 0.30), source: 'estimate' })
+    }
+  } else {
+    channel = codeNames.includes('WHOLESALE') ? 'Direct wholesale' : 'Direct site'
+    let gateways: string[] = []
+    try { gateways = o.payment_gateways ? JSON.parse(o.payment_gateways) : [] } catch { /* empty */ }
+    const cardPaid = o.payment_gateways == null ? charged > 0 : gateways.some(g => /shopify_payments|stripe|paypal|card/i.test(g))
+    if (cardPaid && charged > 0) {
+      fees.push({ label: `Card fee (estimate, ${(CARD_RATE * 100).toFixed(1)}% + $${CARD_FIXED.toFixed(2)})`, amount: r2(charged * CARD_RATE + CARD_FIXED), source: 'estimate' })
+    }
+  }
+
+  // ── Product cost: today's cost per jar; bundles and Build A Bundle expand to their jars ──
+  const { jars, idToTitle } = await jarsInOrder(db, items, i => i.quantity ?? 0)
+  const costLines: MarginCostLine[] = []
+  const missingCost: string[] = []
+  let productCost = 0
+  let jarCount = 0
+  for (const [sid, n] of Object.entries(jars)) {
+    const row = (await db.execute({ sql: `SELECT cost_per_unit FROM product_local WHERE shopify_product_id = ?`, args: [sid] })).rows[0] as unknown as { cost_per_unit: number | null } | undefined
+    const c = row?.cost_per_unit != null && Number(row.cost_per_unit) > 0 ? Number(row.cost_per_unit) : null
+    const title = idToTitle[sid] ?? `Product ${sid}`
+    costLines.push({ title, jars: n, costEach: c })
+    jarCount += n
+    if (c === null) missingCost.push(title)
+    else productCost += c * n
+  }
+  costLines.sort((a, b) => b.jars - a.jars || a.title.localeCompare(b.title))
+  if (missingCost.length) notes.push(`No cost per jar for ${missingCost.join(', ')}, so the margin is too high by their cost.`)
+
+  const status = (o.financial_status ?? '').toLowerCase()
+  if (status === 'refunded' || status === 'voided') tags.push('refunded')
+  else if (status === 'partially_refunded') notes.push('Partly refunded: revenue is what is left after the refund.')
+  if (revenue === 0 && (codeNames.includes('SAMPLES') || charged === 0)) tags.push('samples')
+
+  const feeTotal = fees.reduce((s, f) => s + f.amount, 0)
+  const margin = r2(revenue - productCost - feeTotal)
+  return {
+    channel,
+    revenue: r2(revenue),
+    productCost: r2(productCost),
+    costLines,
+    fees,
+    margin,
+    marginPct: revenue > 0 ? margin / revenue : null,
+    perJar: jarCount > 0 ? r2(margin / jarCount) : null,
+    jars: jarCount,
+    shippingPaid,
+    missingCost,
+    tags,
+    notes,
+  }
+}
