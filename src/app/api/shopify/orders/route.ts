@@ -1,27 +1,17 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { inRange, rangeFromParams } from '@/lib/dateRange'
 
+// ?from=YYYY-MM-DD&to=YYYY-MM-DD (Eastern days, inclusive), ?all=1, or the older ?days=N. Default: last 90 days.
 export async function GET(request: Request) {
   const db = await getDb()
   const { searchParams } = new URL(request.url)
-  const days = parseInt(searchParams.get('days') ?? '90', 10)
+  const range = rangeFromParams(searchParams, 90)
   const email = searchParams.get('email')
 
-  const cutoff = new Date()
-  cutoff.setDate(cutoff.getDate() - days)
-  const cutoffISO = cutoff.toISOString()
+  const rows = email
+    ? (await db.execute({ sql: `SELECT * FROM shopify_orders WHERE email = ? ORDER BY created_at DESC`, args: [email] })).rows
+    : (await db.execute({ sql: `SELECT * FROM shopify_orders ORDER BY created_at DESC`, args: [] })).rows
 
-  const orders = email
-    ? (await db.execute({sql: `
-        SELECT * FROM shopify_orders
-        WHERE created_at >= ? AND email = ?
-        ORDER BY created_at DESC
-      `, args: [cutoffISO, email]})).rows
-    : (await db.execute({sql: `
-        SELECT * FROM shopify_orders
-        WHERE created_at >= ?
-        ORDER BY created_at DESC
-      `, args: [cutoffISO]})).rows
-
-  return NextResponse.json(orders)
+  return NextResponse.json(rows.filter(o => inRange(String(o.created_at), range)))
 }

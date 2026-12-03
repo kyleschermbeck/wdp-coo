@@ -5,6 +5,7 @@ import { MarginSection } from '@/components/MarginSection'
 import { OrderMarginPanel } from '@/components/OrderMarginPanel'
 import { OrderName, refreshOrderNames } from '@/components/OrderName'
 import { cn } from '@/lib/utils'
+import { etDay, lastDays, previousRange, rangeLength, rangeQuery, type DateRange } from '@/lib/dateRange'
 import { TrendingUp, TrendingDown, RefreshCw, X, Package, User } from 'lucide-react'
 import { PageHeader } from '@/components/ui/PageHeader'
 
@@ -55,7 +56,12 @@ interface ProductRevenue {
   quantity: number
 }
 
-type DateRange = 7 | 30 | 90
+type Preset = 'all' | 7 | 30 | 90 | 'custom'
+const PRESETS: { key: Preset; label: string }[] = [
+  { key: 'all', label: 'All time' }, { key: 7, label: '7d' }, { key: 30, label: '30d' }, { key: 90, label: '90d' }, { key: 'custom', label: 'Custom' },
+]
+const ALL_TIME: DateRange = { from: null, to: null }
+const fmtDay = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
 interface CogsBreakdownItem {
   title: string
@@ -685,7 +691,10 @@ export default function FinancialsPage() {
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [prevOrders, setPrevOrders] = useState<OrderRow[]>([])
   const [loading, setLoading] = useState(true)
-  const [days, setDays] = useState<DateRange>(30)
+  const [preset, setPreset] = useState<Preset>('all')
+  const [range, setRange] = useState<DateRange>(ALL_TIME)
+  const [customFrom, setCustomFrom] = useState('')
+  const [customTo, setCustomTo] = useState('')
   const [syncing, setSyncing] = useState(false)
   const [actualCogs, setActualCogs] = useState<number | null>(null)
   const [cogsUnitsSold, setCogsUnitsSold] = useState(0)
@@ -697,22 +706,20 @@ export default function FinancialsPage() {
   const cogsTooltipRef = useRef<HTMLDivElement>(null)
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
 
-  async function loadOrders(d: DateRange) {
-    const res = await fetch(`/api/shopify/orders?days=${d}`)
+  async function loadOrders(r: DateRange) {
+    const res = await fetch(`/api/shopify/orders?${rangeQuery(r)}`)
     const data = await res.json() as OrderRow[]
     setOrders(data)
 
-    // Fetch previous period for comparison
-    const prevRes = await fetch(`/api/shopify/orders?days=${d * 2}`)
-    const prevData = await prevRes.json() as OrderRow[]
-    // Keep only the "previous" half — orders older than d days but within 2d
-    const cutoff = new Date()
-    cutoff.setDate(cutoff.getDate() - d)
-    setPrevOrders(prevData.filter(o => new Date(o.created_at) < cutoff))
+    // The same number of days just before, for "vs previous period". All time has nothing to compare with.
+    const prevRange = previousRange(r)
+    if (!prevRange) { setPrevOrders([]); return }
+    const prevRes = await fetch(`/api/shopify/orders?${rangeQuery(prevRange)}`)
+    setPrevOrders(await prevRes.json() as OrderRow[])
   }
 
-  async function loadCogs(d: DateRange) {
-    const cogsRes = await fetch(`/api/inventory/cogs?days=${d}`)
+  async function loadCogs(r: DateRange) {
+    const cogsRes = await fetch(`/api/inventory/cogs?${rangeQuery(r)}`)
     const cogsData = await cogsRes.json() as {
       cogs: number
       unitsSold: number
@@ -740,32 +747,53 @@ export default function FinancialsPage() {
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [cogsTooltipOpen])
 
-  async function loadAll(d: DateRange) {
+  async function loadAll(r: DateRange) {
     setLoading(true)
     const statusRes = await fetch('/api/shopify/connect')
     const status = await statusRes.json() as ShopifyStatus
     setShopifyStatus(status)
     if (status.connected) {
-      await Promise.all([loadOrders(d), loadCogs(d)])
+      await Promise.all([loadOrders(r), loadCogs(r)])
     }
     setLoading(false)
   }
 
-  useEffect(() => { loadAll(days) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { loadAll(range) }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function handleDaysChange(d: DateRange) {
-    setDays(d)
+  async function applyRange(p: Preset, r: DateRange) {
+    setPreset(p)
+    setRange(r)
     setLoading(true)
-    await Promise.all([loadOrders(d), loadCogs(d)])
+    await Promise.all([loadOrders(r), loadCogs(r)])
     setLoading(false)
   }
+
+  function choosePreset(p: Preset) {
+    if (p === 'custom') {
+      // Open the date pickers, starting from what is showing now. Nothing reloads until Apply.
+      setPreset('custom')
+      setCustomFrom(range.from ?? '')
+      setCustomTo(range.to ?? etDay(Date.now()))
+      return
+    }
+    applyRange(p, p === 'all' ? ALL_TIME : lastDays(p))
+  }
+
+  const customValid = !!customFrom || !!customTo
+  const customOrdered = !customFrom || !customTo || customFrom <= customTo
+  const periodLabel = preset === 'all' ? 'All time'
+    : typeof preset === 'number' ? `${preset}d`
+    : range.from && range.to ? `${fmtDay(range.from)} to ${fmtDay(range.to)}`
+    : range.from ? `Since ${fmtDay(range.from)}`
+    : range.to ? `Through ${fmtDay(range.to)}` : 'All time'
+  const prevLen = previousRange(range) ? rangeLength(range) : null
 
   async function handleSync() {
     setSyncing(true)
     try {
       await fetch('/api/shopify/sync', { method: 'POST' })
       refreshOrderNames()
-      await loadOrders(days)
+      await loadOrders(range)
     } finally {
       setSyncing(false)
     }
@@ -822,24 +850,52 @@ export default function FinancialsPage() {
         <>
           {/* Toolbar */}
           <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-            {/* Date range selector */}
-            <div className="flex gap-1 p-1 bg-oatmilk rounded-lg">
-              {([7, 30, 90] as DateRange[]).map(d => (
-                <button
-                  key={d}
-                  onClick={() => handleDaysChange(d)}
-                  disabled={loading}
-                  className={cn(
-                    'px-3 py-1.5 rounded-md text-sm font-semibold transition-all cursor-pointer disabled:opacity-50',
-                    days === d
-                      ? 'bg-white text-ink-dark shadow-sm'
-                      : 'text-ink hover:text-ink-dark'
-                  )}
+            {/* Date range: all time by default, presets, or a custom start and end */}
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex gap-1 p-1 bg-oatmilk rounded-lg">
+                {PRESETS.map(p => (
+                  <button
+                    key={String(p.key)}
+                    onClick={() => choosePreset(p.key)}
+                    disabled={loading}
+                    className={cn(
+                      'px-3 py-1.5 rounded-md text-sm font-semibold transition-all cursor-pointer disabled:opacity-50',
+                      preset === p.key
+                        ? 'bg-white text-ink-dark shadow-sm'
+                        : 'text-ink hover:text-ink-dark'
+                    )}
+                    style={{ fontFamily: "'Jost', system-ui, sans-serif" }}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+              {preset === 'custom' && (
+                <form
+                  className="flex items-center gap-2 flex-wrap"
+                  onSubmit={e => { e.preventDefault(); if (customValid && customOrdered) applyRange('custom', { from: customFrom || null, to: customTo || null }) }}
                   style={{ fontFamily: "'Jost', system-ui, sans-serif" }}
                 >
-                  {d}d
-                </button>
-              ))}
+                  <label className="flex items-center gap-1.5 text-xs text-ink">
+                    Start
+                    <input type="date" value={customFrom} max={customTo || undefined} onChange={e => setCustomFrom(e.target.value)}
+                      className="px-2 py-1.5 rounded-md border border-mushroom/60 bg-white text-sm text-ink-dark" />
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-ink">
+                    End
+                    <input type="date" value={customTo} min={customFrom || undefined} onChange={e => setCustomTo(e.target.value)}
+                      className="px-2 py-1.5 rounded-md border border-mushroom/60 bg-white text-sm text-ink-dark" />
+                  </label>
+                  <button type="submit" disabled={loading || !customValid || !customOrdered}
+                    className="px-3 py-1.5 rounded-md bg-ink-dark text-cream text-sm font-semibold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
+                    Apply
+                  </button>
+                  {!customOrdered && <span className="text-xs text-terracotta">Start must be on or before end</span>}
+                </form>
+              )}
+              <span className="text-xs text-ink/60" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>
+                Showing {preset === 'all' || preset === 'custom' ? periodLabel.replace(/^All time$/, 'all time') : `${fmtDay(range.from!)} to ${fmtDay(range.to!)}`}
+              </span>
             </div>
 
             <button
@@ -871,17 +927,17 @@ export default function FinancialsPage() {
                 return (
                   <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                     <KpiCard
-                      label={`Gross Sales (${days}d)`}
+                      label="Gross Sales"
                       value={formatCurrency(grossSales)}
                       trend={prevGrossSales > 0 ? { pct: revTrendPct } : undefined}
                       accent="green"
                     />
                     <KpiCard
-                      label={`Orders (${days}d)`}
+                      label="Orders"
                       value={String(current.count)}
                     />
                     <KpiCard
-                      label={`Units Sold (${days}d)`}
+                      label="Units Sold"
                       value={String(totalJars)}
                       sub="jars"
                     />
@@ -897,8 +953,8 @@ export default function FinancialsPage() {
                     />
                     <KpiCard
                       label="Prev Period Sales"
-                      value={formatCurrency(prevGrossSales)}
-                      sub={`${days}d ago`}
+                      value={prevLen ? formatCurrency(prevGrossSales) : '—'}
+                      sub={prevLen ? `the ${prevLen} days before` : 'no earlier period to compare'}
                     />
                   </div>
                 )
@@ -1054,7 +1110,7 @@ export default function FinancialsPage() {
               })()}
 
               {/* Margin per order (A16) */}
-              <MarginSection days={days} onOpenOrder={id => setSelectedOrderId(id)} />
+              <MarginSection range={range} onOpenOrder={id => setSelectedOrderId(id)} />
 
               {/* Revenue by product */}
               <div className="bg-white rounded-xl border border-mushroom/50 p-6">
@@ -1079,7 +1135,7 @@ export default function FinancialsPage() {
                 {orders.length === 0 ? (
                   <div className="py-6 text-center space-y-3">
                     <p className="text-sm text-ink/40" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>
-                      No orders found for the last {days} days.
+                      No orders found in this period.
                     </p>
                     <div className="inline-flex items-center gap-2 px-4 py-2.5 bg-butter-light border border-butter/40 rounded-xl text-xs text-ink/70 max-w-md" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>
                       <span className="text-base">💡</span>

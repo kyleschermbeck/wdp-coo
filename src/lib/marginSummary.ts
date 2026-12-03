@@ -1,4 +1,5 @@
 import type { Client } from '@libsql/client'
+import { inRange, type DateRange } from './dateRange'
 import { computeOrderMargin, loadMarginContext, type Channel, type MarginOrderRow } from './orderMargin'
 
 // Margin per order summary for the Money page (A16 step 2, spec in wdp-c-suite
@@ -33,7 +34,7 @@ export interface ChannelTotal { channel: Channel; orders: number; jars: number; 
 export interface WeekPoint { weekStart: string; orders: number; jars: number; revenue: number; margin: number; marginPct: number | null; shipping: number; marginAfter: number; marginAfterPct: number | null }
 
 export interface MarginSummary {
-  days: number | null
+  range: DateRange
   totals: { orders: number; jars: number; revenue: number; productCost: number; fees: number; margin: number; marginPct: number | null; perJar: number | null; shipping: number; labelCost: number; marginAfter: number; marginAfterPct: number | null; perJarAfter: number | null }
   byChannel: ChannelTotal[]
   weeks: WeekPoint[]
@@ -56,10 +57,9 @@ function weekStartET(iso: string) {
   return `${et.getFullYear()}-${String(et.getMonth() + 1).padStart(2, '0')}-${String(et.getDate()).padStart(2, '0')}`
 }
 
-export async function marginSummary(db: Client, days: number | null): Promise<MarginSummary> {
+export async function marginSummary(db: Client, range: DateRange): Promise<MarginSummary> {
   const ctx = await loadMarginContext(db)
   const rows = (await db.execute({ sql: `SELECT * FROM shopify_orders ORDER BY created_at DESC`, args: [] })).rows as unknown as (MarginOrderRow & { created_at: string; order_name?: string | null; fulfillment_status?: string | null })[]
-  const cutoff = days ? Date.now() - days * 86400000 : null
 
   const out: MarginOrderRowOut[] = []
   const excluded: { name: string; reason: string }[] = []
@@ -67,7 +67,7 @@ export async function marginSummary(db: Client, days: number | null): Promise<Ma
   let labelOnSamples = 0
   let labelTotal = 0
   for (const o of rows) {
-    if (cutoff && new Date(o.created_at).getTime() < cutoff) continue
+    if (!inRange(o.created_at, range)) continue
     const name = o.order_name || `#${o.order_number}`
     const status = String(o.financial_status ?? '').toLowerCase()
     let attrs: { name: string; value: string }[] = []
@@ -119,7 +119,7 @@ export async function marginSummary(db: Client, days: number | null): Promise<Ma
   }
 
   return {
-    days,
+    range,
     totals: {
       orders: out.length, jars: totalJars, revenue: r2(totalRevenue), productCost: r2(sum(out, 'productCost')), fees: r2(sum(out, 'fees')),
       margin: r2(totalMargin), marginPct: totalRevenue > 0 ? totalMargin / totalRevenue : null, perJar: totalJars > 0 ? r2(totalMargin / totalJars) : null,

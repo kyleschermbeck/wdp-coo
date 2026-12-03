@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { MarginSummary, MarginOrderRowOut, WeekPoint } from '@/lib/marginSummary'
+import { rangeQuery, type DateRange } from '@/lib/dateRange'
 
 // Margin per order on the Money page (A16): totals for the chosen period, a split by order
 // type, a weekly trend, and one row per order sortable by margin so thin orders surface.
@@ -15,18 +16,18 @@ const usd = (n: number, cents = true) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLo
 const pct = (p: number | null) => (p == null ? '—' : `${(p * 100).toFixed(1)}%`)
 const LABEL: React.CSSProperties = { fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: 0, ...FONT }
 
-export function MarginSection({ days, onOpenOrder }: { days: number | null; onOpenOrder?: (shopifyId: string) => void }) {
+export function MarginSection({ range, onOpenOrder }: { range: DateRange; onOpenOrder?: (shopifyId: string) => void }) {
   const [data, setData] = useState<{ key: string; s: MarginSummary | null } | null>(null)
-  const key = String(days ?? 'all')
+  const key = rangeQuery(range)
 
   useEffect(() => {
     let live = true
-    fetch(`/api/financials/margin-summary${days ? `?days=${days}` : ''}`)
+    fetch(`/api/financials/margin-summary?${key}`)
       .then(r => (r.ok ? r.json() : null))
       .then(s => { if (live) setData({ key, s }) })
       .catch(() => { if (live) setData({ key, s: null }) })
     return () => { live = false }
-  }, [days, key])
+  }, [key])
 
   const s = data?.key === key ? data.s : undefined
   return (

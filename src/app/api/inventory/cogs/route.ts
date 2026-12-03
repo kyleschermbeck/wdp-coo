@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { inRange, rangeFromParams } from '@/lib/dateRange'
 import { getDb } from '@/lib/db'
 import type { Client } from '@libsql/client'
 
@@ -86,22 +87,19 @@ async function buildJarsMap(db: Client): Promise<Map<string, number>> {
 
 export async function GET(req: NextRequest) {
   const db = await getDb()
-  const days = parseInt(req.nextUrl.searchParams.get('days') ?? '30', 10)
+  const range = rangeFromParams(req.nextUrl.searchParams, 30)
 
   const costMap = await buildCostMap(db)
   const jarsMap = await buildJarsMap(db)
   const costedProductCount = costMap.size
 
-  // Query orders in the date range
-  const cutoff = new Date()
-  cutoff.setDate(cutoff.getDate() - days)
-
-  const orders = (await db.execute({sql: `
-    SELECT line_items
+  // Orders in the date range (Eastern days, inclusive)
+  const orders = ((await db.execute({sql: `
+    SELECT line_items, created_at
     FROM shopify_orders
-    WHERE created_at >= ?
-      AND financial_status NOT IN ('voided', 'refunded')
-  `, args: [cutoff.toISOString()]})).rows as unknown as Array<{ line_items: string }>
+    WHERE financial_status NOT IN ('voided', 'refunded')
+  `, args: []})).rows as unknown as Array<{ line_items: string; created_at: string }>)
+    .filter(o => inRange(String(o.created_at), range))
 
   // Title lookup
   const titles = (await db.execute({sql: `SELECT shopify_id, title FROM shopify_products`, args: []})).rows as unknown as Array<{ shopify_id: string; title: string }>
