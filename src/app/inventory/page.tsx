@@ -2595,7 +2595,7 @@ export default function InventoryPage() {
     setFillPlanLoading(false)
   }, [])
   type PackQueueRow = { blend: string; jars: number; orderCount: number; orderNumbers: number[]; orderBreakdown: { orderNumber: number; qty: number; createdAt: string }[]; shopifyId: string; labeledJars: number; canFill: number; fillableNow: number; fullyFillable: boolean; limitingIngredient: string | null }
-  const [packQueue, setPackQueue] = useState<{ rows: PackQueueRow[]; totalJars: number; openOrderCount: number; recommendations: PackQueueRow[] } | null>(null)
+  const [packQueue, setPackQueue] = useState<{ rows: PackQueueRow[]; totalJars: number; openOrderCount: number; recommendations: PackQueueRow[]; catchups?: { order_number: number; title: string; qty: number; from_labeled: number; created_at: string }[] } | null>(null)
   const [packConfirm, setPackConfirm] = useState<{ shopifyId: string; blend: string; qty: number; assignments: { orderNumber: number; needed: number; assign: number; alreadyAssigned: number }[] } | null>(null)
   const [packLoading, setPackLoading] = useState(false)
   const [packedQtys, setPackedQtys] = useState<Record<string, string>>({})
@@ -3210,6 +3210,29 @@ export default function InventoryPage() {
                   )}
                 </div>
               </div>
+
+              {/* Shipped without a pack log: counted as packed at shipping (src/lib/shipCatchup.ts) */}
+              {packQueue.catchups && packQueue.catchups.length > 0 && (() => {
+                const cs = packQueue.catchups
+                const total = cs.reduce((n, c) => n + c.qty, 0)
+                const byOrder: Record<number, string[]> = {}
+                for (const c of cs) (byOrder[c.order_number] ??= []).push(`${c.qty} ${c.title}`)
+                return (
+                  <div style={{ background: 'rgba(240,215,122,0.18)', border: '1px solid rgba(240,215,122,0.6)', borderRadius: 10, padding: '10px 14px', marginBottom: 12 }}>
+                    <p style={{ fontSize: 12, fontWeight: 600, color: '#6B5A10', margin: '0 0 4px', ...FONT }}>
+                      {total} {total === 1 ? 'jar' : 'jars'} counted at shipping in the last 14 days
+                    </p>
+                    <p style={{ fontSize: 11, color: '#747474', margin: '0 0 6px', ...FONT }}>
+                      These shipped before packing was logged, so the app counted them as packed when the order shipped: Labeled jars first, then ingredients, jars and labels.
+                    </p>
+                    {Object.entries(byOrder).map(([n, parts]) => (
+                      <p key={n} style={{ fontSize: 12, color: '#2C2C2C', margin: '2px 0 0', ...FONT }}>
+                        <span style={{ fontWeight: 600 }}>#{n}</span> {parts.join(', ')}
+                      </p>
+                    ))}
+                  </div>
+                )
+              })()}
 
               {/* Blend cards */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

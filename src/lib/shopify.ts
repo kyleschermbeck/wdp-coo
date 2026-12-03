@@ -1,4 +1,5 @@
 import type { Client } from '@libsql/client'
+import { settleShippedOrder, type ShipLineItem } from './shipCatchup'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -351,15 +352,6 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         synced_at = datetime('now')
     `
 
-    // Load bundle components for deduction expansion
-    interface BundleCompRow { bundle_shopify_id: string; component_shopify_id: string; quantity: number }
-    const bundleCompRows = (await db.execute({sql: `SELECT bundle_shopify_id, component_shopify_id, quantity FROM product_bundle_components`, args: []})).rows as unknown as BundleCompRow[]
-    const bundleCompMap: Record<string, { shopifyId: string; quantity: number }[]> = {}
-    for (const r of bundleCompRows) {
-      if (!bundleCompMap[r.bundle_shopify_id]) bundleCompMap[r.bundle_shopify_id] = []
-      bundleCompMap[r.bundle_shopify_id].push({ shopifyId: r.component_shopify_id, quantity: r.quantity })
-    }
-
     for (const o of orders) {
       const totalShipping = (o.shipping_lines ?? []).reduce(
         (sum, s) => sum + parseFloat(s.price ?? '0'), 0
@@ -373,48 +365,14 @@ export async function syncShopifyData(db: Client): Promise<SyncResult> {
         JSON.stringify(o.line_items), o.created_at, o.processed_at ?? null,
       ]})
 
-      // Decrement finished-jar OH for newly-fulfilled orders (idempotent via inventory_deducted flag)
+      // Settle newly-fulfilled orders once (inventory_deducted flag). Logged jars leave On Hand;
+      // jars shipped without a pack log count as packed at shipping and use up Labeled jars and
+      // supplies (src/lib/shipCatchup.ts). Before 2026-12-02 only On Hand moved here.
       if (o.fulfillment_status === 'fulfilled') {
-        const row = (await db.execute({
-          sql: `SELECT inventory_deducted FROM shopify_orders WHERE shopify_id = ?`,
-          args: [String(o.id)],
-        })).rows[0] as unknown as { inventory_deducted: number } | undefined
-        if (row && !row.inventory_deducted) {
-          try {
-            for (const item of o.line_items) {
-              if (!item.product_id) continue
-              const qty: number = item.quantity ?? 0
-              if (!qty) continue
-              const sid = String(item.product_id)
-              const components = bundleCompMap[sid]
-
-              // Decrement jar inventory_quantity
-              if (components?.length) {
-                for (const comp of components) {
-                  await db.execute({
-                    sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
-                    args: [comp.quantity * qty, comp.shopifyId],
-                  })
-                }
-              } else {
-                await db.execute({
-                  sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
-                  args: [qty, sid],
-                })
-              }
-
-              // Supplies (ingredients, jars, packaging) are NOT deducted here.
-              // They deduct only when packing is logged (/api/inventory/log-pack and
-              // /api/inventory/log-labeling). Deducting them here as well double counted
-              // supply use from 2026-11-04. Only finished-jar inventory_quantity moves at fulfillment.
-            }
-            await db.execute({
-              sql: `UPDATE shopify_orders SET inventory_deducted = 1 WHERE shopify_id = ?`,
-              args: [String(o.id)],
-            })
-          } catch (deductErr) {
-            console.error(`[Shopify sync] Failed to deduct OH for order ${o.order_number}:`, (deductErr as Error).message)
-          }
+        try {
+          await settleShippedOrder(db, { shopifyId: String(o.id), orderNumber: o.order_number, lineItems: o.line_items as unknown as ShipLineItem[] }, i => i.quantity ?? 0)
+        } catch (deductErr) {
+          console.error(`[Shopify sync] Failed to settle shipped order ${o.order_number}:`, (deductErr as Error).message)
         }
       }
     }

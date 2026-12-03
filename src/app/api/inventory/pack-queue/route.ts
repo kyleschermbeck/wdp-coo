@@ -235,7 +235,14 @@ export async function GET() {
       return b.jars - a.jars
     })
 
+  // Jars shipped in the last 14 days without a pack log (counted as packed at shipping)
+  let catchups: { order_number: number; title: string; qty: number; from_labeled: number; created_at: string }[] = []
+  try {
+    catchups = (await db.execute({ sql: `SELECT order_number, title, qty, from_labeled, created_at FROM pack_catchups WHERE created_at > datetime('now', '-14 days') ORDER BY created_at DESC, id DESC LIMIT 30`, args: [] })).rows as unknown as typeof catchups
+  } catch { /* table not created yet */ }
+
   return NextResponse.json({
+    catchups,
     rows,
     totalJars: rows.reduce((s, r) => s + r.jars, 0),
     openOrderCount: orders.length,

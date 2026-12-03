@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
 import { getShopifyConfig, fulfillOrder, fetchLocations } from '@/lib/shopify'
+import { settleShippedOrder, type Catchup, type ShipLineItem } from '@/lib/shipCatchup'
 
 export async function POST(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -20,43 +21,18 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
 
     await fulfillOrder(config, parseInt(id), locationId.shopify_id)
 
-    // Update local cache
-    await db.execute({sql: `UPDATE shopify_orders SET fulfillment_status = 'fulfilled', inventory_deducted = 1 WHERE shopify_id = ?`, args: [id]})
-
-    // Decrement local on-hand inventory for each line item
-    // For fixed bundle products, decrement components instead of the bundle itself
-    const orderRow = (await db.execute({sql: `SELECT line_items FROM shopify_orders WHERE shopify_id = ?`, args: [id]})).rows[0] as unknown as { line_items: string } | undefined
+    // Update local cache, then settle the shipped jars once (logged jars leave On Hand,
+    // unlogged jars count as packed at shipping; see src/lib/shipCatchup.ts)
+    await db.execute({sql: `UPDATE shopify_orders SET fulfillment_status = 'fulfilled' WHERE shopify_id = ?`, args: [id]})
+    const orderRow = (await db.execute({sql: `SELECT order_number, line_items FROM shopify_orders WHERE shopify_id = ?`, args: [id]})).rows[0] as unknown as { order_number: number; line_items: string } | undefined
+    let catchups: Catchup[] = []
     if (orderRow?.line_items) {
-      interface FulfillLineItem { product_id: number | null; quantity: number; fulfillable_quantity?: number }
-      interface BundleComp { component_shopify_id: string; quantity: number }
-      const lineItems = JSON.parse(orderRow.line_items) as FulfillLineItem[]
-      for (const item of lineItems) {
-        if (!item.product_id) continue
-        const qty = item.fulfillable_quantity ?? item.quantity ?? 0
-        if (!qty) continue
-        const sid = String(item.product_id)
-        // Check if this is a fixed bundle with defined components
-        const components = (await db.execute({
-          sql: `SELECT component_shopify_id, quantity FROM product_bundle_components WHERE bundle_shopify_id = ?`,
-          args: [sid],
-        })).rows as unknown as BundleComp[]
-        if (components.length > 0) {
-          for (const comp of components) {
-            await db.execute({
-              sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
-              args: [comp.quantity * qty, comp.component_shopify_id],
-            })
-          }
-        } else {
-          await db.execute({
-            sql: `UPDATE shopify_products SET inventory_quantity = MAX(0, inventory_quantity - ?) WHERE shopify_id = ?`,
-            args: [qty, sid],
-          })
-        }
-      }
+      const lineItems = JSON.parse(orderRow.line_items) as ShipLineItem[]
+      const res = await settleShippedOrder(db, { shopifyId: id, orderNumber: Number(orderRow.order_number), lineItems }, i => i.fulfillable_quantity ?? i.quantity ?? 0)
+      catchups = res.catchups
     }
 
-    return NextResponse.json({ ok: true })
+    return NextResponse.json({ ok: true, catchups })
   } catch (err) {
     return NextResponse.json({ error: String(err) }, { status: 500 })
   }

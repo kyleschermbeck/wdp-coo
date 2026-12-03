@@ -535,6 +535,17 @@ async function runMigrations(db: Client) {
     qty INTEGER NOT NULL,
     packed_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`)
+  // Ship-time catch-up: jars shipped without a pack log, counted as packed at shipping (src/lib/shipCatchup.ts).
+  await tryExec(db, `ALTER TABLE shopify_orders ADD COLUMN inventory_deducted INTEGER NOT NULL DEFAULT 0`)
+  await tryExec(db, `CREATE TABLE IF NOT EXISTS pack_catchups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_number INTEGER NOT NULL,
+    shopify_product_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    qty INTEGER NOT NULL,
+    from_labeled INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`)
   await tryExec(db, `CREATE TABLE IF NOT EXISTS menu_plans (
     id INTEGER PRIMARY KEY DEFAULT 1,
     theme TEXT NOT NULL DEFAULT '',
