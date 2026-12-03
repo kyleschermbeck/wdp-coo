@@ -119,6 +119,28 @@ async function claimToday(date: string): Promise<boolean> {
   return upd.rowsAffected > 0
 }
 
+// Every send attempt is written here (A24), so a failed brief can be explained without a log search.
+// The live database skips initSchema, so the table is created on first use.
+async function logAttempt(date: string, attempt: string, status: 'sent' | 'failed', detail: string) {
+  try {
+    const db = await getDb()
+    await db.execute({ sql: `CREATE TABLE IF NOT EXISTS daily_brief_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      date TEXT NOT NULL,
+      attempt INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      detail TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`, args: [] })
+    await db.execute({
+      sql: `INSERT INTO daily_brief_log (date, attempt, status, detail) VALUES (?, ?, ?, ?)`,
+      args: [date, Number(attempt) || 1, status, detail.slice(0, 1000)],
+    })
+  } catch (e) {
+    console.error('[daily-brief] could not write the attempt log', String(e))
+  }
+}
+
 async function mark(date: string, value: string) {
   const db = await getDb()
   await db.execute({ sql: `UPDATE settings_kv SET value = ?, updated_at = datetime('now') WHERE key = ?`, args: [value, `daily_brief_sent:${date}`] })
@@ -134,10 +156,12 @@ export async function runDailyBriefIfDue(opts: { force?: boolean } = {}): Promis
   try {
     const r = await buildAndSendBrief()
     await mark(date, 'sent')
+    await logAttempt(date, attempt, 'sent', `${r.to}: ${r.subject}`)
     console.log(`[daily-brief] sent to ${r.to}: ${r.subject}`)
     return { status: 'sent', detail: `${r.to}: ${r.subject}` }
   } catch (e) {
     await mark(date, `failed:${attempt}`)
+    await logAttempt(date, attempt, 'failed', e instanceof Error ? (e.stack ?? e.message) : String(e))
     console.error('[daily-brief] failed', String(e))
     return { status: 'failed', detail: String(e) }
   }

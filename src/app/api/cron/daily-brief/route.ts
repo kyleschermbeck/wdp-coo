@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server'
 import { runDailyBriefIfDue } from '@/lib/daily-brief'
 
 // Called by Vercel Cron (see vercel.json). Vercel has no always-on server, so a timer in the app cannot
-// send the brief. The cron fires once a day at 12:00 UTC: 7am Eastern in winter, 8am in summer. Both fall
-// inside the send window, and the once-per-day claim in settings_kv stops a second send.
+// send the brief. The cron fires at 12:00 UTC (7am Eastern in winter, 8am in summer) and again at 14:00 UTC
+// as a retry (A24). The once-per-day claim in settings_kv stops a second send: the retry only sends when the
+// first attempt failed or never finished. Every attempt is recorded in daily_brief_log.
 export const maxDuration = 60
 export const dynamic = 'force-dynamic'
 
