@@ -9,7 +9,7 @@ import { jarsInOrder, type ShipLineItem } from './shipCatchup'
 
 export type Channel = 'Direct site' | 'Faire marketplace' | 'Faire referred' | 'Faire' | 'Direct wholesale'
 
-export interface MarginFee { label: string; amount: number; source: 'faire' | 'estimate' }
+export interface MarginFee { label: string; amount: number; source: 'faire' | 'estimate' | 'override' }
 export interface MarginCostLine { title: string; jars: number; costEach: number | null }
 export interface OrderMargin {
   channel: Channel
@@ -25,6 +25,17 @@ export interface OrderMargin {
   missingCost: string[]
   tags: string[]      // 'samples', 'refunded', 'fees not synced yet'
   notes: string[]
+  referred: boolean   // Kyle marked this Faire order as referred by WDP (0% commission)
+}
+
+// Orders Kyle corrected in the app. Faire sometimes waives the commission after the order
+// (a retailer WDP referred), but Shopify keeps the original 15% in the order details.
+export async function ensureOverrideTable(db: Client) {
+  await db.execute({ sql: `CREATE TABLE IF NOT EXISTS order_margin_overrides (
+    order_number INTEGER PRIMARY KEY,
+    faire_referred INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`, args: [] })
 }
 
 // Placeholder card rate until Kyle confirms the Shopify Payments rate (plan section 5).
@@ -78,9 +89,25 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow): Promise
     isFaire = /\bfaire\b/i.test(t?.tags ?? '')
   }
 
+  let referred = false
+  try {
+    const ov = (await db.execute({ sql: `SELECT faire_referred FROM order_margin_overrides WHERE order_number = ?`, args: [o.order_number] })).rows[0] as unknown as { faire_referred: number } | undefined
+    referred = !!ov?.faire_referred
+  } catch { /* no overrides table yet */ }
+
   const fees: MarginFee[] = []
   let channel: Channel
-  if (isFaire) {
+  if (isFaire && referred) {
+    channel = 'Faire referred'
+    const processingText = attr('Faire payment processing fee')
+    const processing = money(processingText)
+    fees.push({ label: 'Faire commission (referred by WDP, 0%)', amount: 0, source: 'override' })
+    fees.push(processing !== null
+      ? { label: 'Faire processing', amount: processing, source: 'faire' }
+      : { label: 'Faire processing (estimate)', amount: r2(revenue * 0.035 + 0.30), source: 'estimate' })
+    const shopifyCommission = money(attr('Faire commission'))
+    if (shopifyCommission) notes.push(`Shopify still shows a $${shopifyCommission.toFixed(2)} Faire commission; this order is marked as referred by WDP, so it is counted as $0.`)
+  } else if (isFaire) {
     const commissionText = attr('Faire commission')
     const processingText = attr('Faire payment processing fee')
     const commission = money(commissionText)
@@ -147,5 +174,6 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow): Promise
     missingCost,
     tags,
     notes,
+    referred,
   }
 }

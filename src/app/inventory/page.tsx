@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { OrderMarginPanel } from '@/components/OrderMarginPanel'
 import { OrderName, orderLabel, refreshOrderNames, useOrderNames } from '@/components/OrderName'
 import type { OrderMargin } from '@/lib/orderMargin'
 import { AlertTriangle, RefreshCw, Plus, X, ExternalLink, Pencil, Trash2, Bell, PackagePlus, EyeOff, Eye, Search } from 'lucide-react'
@@ -2374,52 +2375,12 @@ function OrderSidebar({ orderNumber, onClose }: { orderNumber: number; onClose: 
               </div>
 
               {/* Margin per order (A16) */}
-              {order.margin && <OrderMarginCard m={order.margin} />}
+              <OrderMarginPanel orderNumber={order.order_number} />
             </>
           )}
         </div>
       </div>
     </>
-  )
-}
-
-// ─── Margin per order (A16) ───────────────────────────────────────────────────
-
-function OrderMarginCard({ m }: { m: OrderMargin }) {
-  const usd = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
-  const good = m.margin >= 0
-  const pct = m.marginPct != null ? `${(m.marginPct * 100).toFixed(1)}%` : null
-  const row = (label: string, val: string, sub?: string, strong?: boolean) => (
-    <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, padding: '5px 0', borderBottom: '1px solid rgba(216,210,198,0.4)' }}>
-      <span style={{ fontSize: 12, color: '#747474', ...FONT }}>{label}{sub && <span style={{ display: 'block', fontSize: 10.5, color: 'rgba(116,116,116,0.7)' }}>{sub}</span>}</span>
-      <span style={{ fontSize: 12, fontWeight: strong ? 700 : 500, color: '#2C2C2C', whiteSpace: 'nowrap', ...FONT }}>{val}</span>
-    </div>
-  )
-  return (
-    <div style={{ background: '#fff', border: '1px solid rgba(216,210,198,0.7)', borderRadius: 10, padding: '14px 16px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
-        <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.1em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: 0, ...FONT }}>Margin before shipping</p>
-        <span style={{ fontSize: 10.5, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: 'rgba(61,118,132,0.1)', color: '#3d7684', ...FONT }}>{m.channel}</span>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 24, fontWeight: 700, color: good ? '#5c8a3f' : '#C94040', fontVariantNumeric: 'tabular-nums', ...FONT }}>{usd(m.margin)}</span>
-        {pct && <span style={{ fontSize: 13, fontWeight: 600, color: '#747474', ...FONT }}>{pct}</span>}
-        {m.perJar != null && <span style={{ fontSize: 12, color: '#747474', ...FONT }}>{usd(m.perJar)} a jar · {m.jars} {m.jars === 1 ? 'jar' : 'jars'}</span>}
-      </div>
-      {m.tags.length > 0 && (
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
-          {m.tags.map(t => <span key={t} style={{ fontSize: 10.5, fontWeight: 600, padding: '2px 8px', borderRadius: 999, background: '#FBF1C4', color: '#6B5A10', ...FONT }}>{t}</span>)}
-        </div>
-      )}
-      {row('Revenue after discounts', usd(m.revenue), 'No tax or shipping')}
-      {row('Product cost', `-${usd(m.productCost)}`, m.costLines.map(c => `${c.jars} ${c.title}${c.costEach != null ? ` @ ${usd(c.costEach)}` : ' (no cost)'}`).join(', '))}
-      {m.fees.map(f => row(f.label, `-${usd(f.amount)}`, f.source === 'faire' ? 'From the Faire order details' : undefined))}
-      {row('Margin', usd(m.margin), undefined, true)}
-      <p style={{ fontSize: 11, color: '#747474', margin: '8px 0 0', ...FONT }}>
-        Shipping the customer paid: {usd(m.shippingPaid)}. Label cost is not tracked yet, so it is left out. Costs are today&apos;s cost per jar.
-      </p>
-      {m.notes.map(n => <p key={n} style={{ fontSize: 11, color: '#6B5A10', margin: '4px 0 0', ...FONT }}>{n}</p>)}
-    </div>
   )
 }
 

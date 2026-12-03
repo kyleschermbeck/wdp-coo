@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { OrderMarginPanel } from '@/components/OrderMarginPanel'
 import { OrderName, refreshOrderNames } from '@/components/OrderName'
 import { cn } from '@/lib/utils'
 import { TrendingUp, TrendingDown, RefreshCw, X, Package, User } from 'lucide-react'
@@ -524,6 +525,9 @@ function OrderDetailDrawer({
                 </div>
               )
             })()}
+
+            {/* Margin per order (A16) */}
+            <OrderMarginPanel orderNumber={detail.order_number} />
 
             {/* Date */}
             <p style={{ fontSize: 11.5, color: 'rgba(116,116,116,0.5)', margin: 0, ...FONT }}>
