@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { CsPage } from '@/components/cs/CsPage'
 import { Tree } from '@/components/cs/Tree'
 import { CopyLine } from '@/components/cs/CopyLine'
+import { FollowUpsCard } from '@/components/crm/FollowUpsCard'
 import { Av, Card, Empty, Key, Pill } from '@/components/cs/ui'
 import { firstName, waitingItems, type CsPriority } from '@/lib/csuite'
 
@@ -28,6 +29,7 @@ export default function TodayPage() {
         return (
           <div className="cols">
             <div>
+              <FollowUpsCard />
               <Card title="Waiting on you" aside={String(waiting.length + s.approvals.length)}>
                 {waiting.length + s.approvals.length === 0 && <Empty>Nothing is waiting on you.</Empty>}
                 {s.approvals.map((a, i) => (

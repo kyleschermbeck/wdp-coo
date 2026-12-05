@@ -1,0 +1,259 @@
+'use client'
+
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { useCallback, useEffect, useState } from 'react'
+import { AGENT_NAME as FIRST, LOG_KINDS, LOG_LABEL, STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, type Account, type LogEntry, type Person } from '@/lib/crm'
+import { etDay } from '@/lib/dateRange'
+import { Due, QuickActions, StagePill, act, api, fmtDay, typeLabel } from './shared'
+
+// One account (A34): next step, why, contact details, people and the full conversation log.
+
+interface Out { account: Account; people: Person[]; log: LogEntry[] }
+const who = (by: string) => (by === 'kyle' ? 'You' : by === 'system' ? 'Automatic' : FIRST[by] ?? by)
+const link = (v: string | null, kind: 'web' | 'ig' | 'mail' | 'tel') => {
+  if (!v) return <span className="muted">Not found yet</span>
+  const href = kind === 'web' ? (/^https?:\/\//.test(v) ? v : `https://${v}`) : kind === 'ig' ? `https://instagram.com/${v.replace(/^@/, '')}` : kind === 'mail' ? `mailto:${v}` : `tel:${v}`
+  return <a href={href} target={kind === 'web' || kind === 'ig' ? '_blank' : undefined} rel="noreferrer">{v}</a>
+}
+
+export function CrmAccount({ id }: { id: number }) {
+  const router = useRouter()
+  const [d, setD] = useState<Out | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [declining, setDeclining] = useState(false)
+  const [today] = useState(() => etDay(Date.now()))
+
+  const load = useCallback(async () => {
+    try { setD(await api<Out>(`/api/crm/accounts/${id}`)); setErr(null) } catch (e) { setErr((e as Error).message) }
+  }, [id])
+  useEffect(() => { load() }, [load])
+
+  if (err && !d) return <p className="err">{err} <Link href="/crm">Back to the CRM</Link></p>
+  if (!d) return <p className="empty">Loading…</p>
+  const a = d.account
+
+  const patch = async (body: Record<string, unknown>) => {
+    try { setD(await api<Out>(`/api/crm/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(body) })); setErr(null) } catch (e) { setErr((e as Error).message) }
+  }
+  const doAct = async (body: Record<string, unknown>) => {
+    try { setD(await act(id, body) as Out); setErr(null) } catch (e) { setErr((e as Error).message) }
+  }
+  const remove = async () => {
+    if (!confirm(`Delete ${a.name} for good? Use this only for mistakes and duplicates. To keep agents from suggesting it again, use Decline instead.`)) return
+    try { await api(`/api/crm/accounts/${id}`, { method: 'DELETE' }); router.push('/crm') } catch (e) { setErr((e as Error).message) }
+  }
+
+  return (
+    <>
+      <div className="crm-h">
+        <Link href="/crm" className="muted small">← CRM</Link>
+        <h2>{a.name}</h2>
+        <div className="chips">
+          <StagePill stage={a.stage} />
+          <span className="pill todo">{typeLabel(a.type)}</span>
+          {a.needs_research ? <span className="pill wait">Needs research</span> : null}
+          <span className="muted small">Added by {who(a.added_by)}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}</span>
+        </div>
+      </div>
+      {err && <p className="err">{err}</p>}
+
+      {a.stage === 'declined' && (
+        <div className="card warnc">
+          <b>You declined this prospect{a.decline_note ? ': ' : '.'}</b>{a.decline_note}
+          <p className="small muted" style={{ margin: '4px 0 0' }}>Agents can see it and will not suggest it again.</p>
+          <div className="acts"><button className="btn sm" onClick={() => doAct({ action: 'stage', stage: 'prospect', note: 'Decline undone.' })}>Undo decline</button></div>
+        </div>
+      )}
+
+      <div className="cols">
+        <div>
+          {a.stage !== 'declined' && (
+            <section className="card">
+              <h3 className="card-h"><span>Next step</span></h3>
+              <div><Due a={a} today={today} /></div>
+              <QuickActions a={a} onDone={load} />
+              <FollowUpEdit key={`${a.next_follow_up}|${a.follow_up_note}`} a={a} onSave={patch} />
+              <div className="frm row">
+                <label>Stage
+                  <select className="inp" value={a.stage} onChange={e => doAct({ action: 'stage', stage: e.target.value })}>
+                    {STAGES.filter(s => s !== 'declined').map(s => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
+                  </select>
+                </label>
+              </div>
+            </section>
+          )}
+
+          <section className="card">
+            <h3 className="card-h"><span>Why this account</span><button className="btn sm" onClick={() => setEditing(!editing)}>{editing ? 'Close' : 'Edit details'}</button></h3>
+            {editing ? <EditDetails a={a} onSave={async b => { await patch(b); setEditing(false) }} /> : (
+              <>
+                <div className="label">Why this prospect</div><p className="pre">{a.why_prospect || <span className="muted">{a.needs_research ? 'Sal fills this in at the next run.' : 'Not written yet.'}</span>}</p>
+                <div className="label">Why it should convert</div><p className="pre">{a.why_convert || <span className="muted">Not written yet.</span>}</p>
+                {a.first_step && <><div className="label">Suggested first step</div><p className="pre">{a.first_step}</p></>}
+                {a.sources && <><div className="label">Sources</div><p className="pre small"><Linked text={a.sources} /></p></>}
+              </>
+            )}
+          </section>
+
+          <section className="card">
+            <h3 className="card-h"><span>Log</span><span className="card-a">{d.log.length}</span></h3>
+            <LogForm onAdd={b => doAct({ action: 'log', ...b })} today={today} />
+            {d.log.length === 0 ? <p className="empty">Nothing logged yet.</p> : d.log.map(l => (
+              <div className="ev" key={l.id}>
+                <span className="tm">{fmtDay(l.occurred_on)}</span>
+                <span className="tx"><b>{LOG_LABEL[l.kind] ?? l.kind}</b> · {l.summary} <span className="muted small">({who(l.by)})</span></span>
+              </div>
+            ))}
+          </section>
+        </div>
+
+        <div>
+          <section className="card">
+            <h3 className="card-h"><span>Contact details</span></h3>
+            <div className="kv"><span>Website</span>{link(a.website, 'web')}</div>
+            <div className="kv"><span>Instagram</span>{link(a.instagram, 'ig')}</div>
+            <div className="kv"><span>Email</span>{link(a.email, 'mail')}</div>
+            <div className="kv"><span>Phone</span>{link(a.phone, 'tel')}</div>
+          </section>
+
+          <section className="card">
+            <h3 className="card-h"><span>People</span><span className="card-a">{d.people.length}</span></h3>
+            {d.people.length === 0 && <p className="empty">No one listed yet.</p>}
+            {d.people.map(p => (
+              <div className="item" key={p.id}>
+                <div className="t"><span>{p.name}</span>{p.role && <span className="muted small">{p.role}</span>}
+                  <button className="icon" style={{ marginLeft: 'auto' }} title="Remove" onClick={() => doAct({ action: 'remove_person', person_id: p.id })}>✕</button></div>
+                <div className="s"><span className="tx">{[p.email, p.phone, p.instagram].filter(Boolean).join(' · ') || 'No contact details'}{p.source ? <> · <span className="muted">source: {p.source}</span></> : null}</span></div>
+              </div>
+            ))}
+            <PersonForm onAdd={person => doAct({ action: 'add_person', person })} />
+          </section>
+
+          <section className="card">
+            <h3 className="card-h"><span>Remove</span></h3>
+            {a.stage === 'prospect' && (declining
+              ? <DeclineForm onCancel={() => setDeclining(false)} onDecline={async b => { await doAct({ action: 'decline', ...b }); setDeclining(false) }} today={today} />
+              : <>
+                  <p className="small muted" style={{ marginTop: 0 }}>Decline keeps the record, so agents never suggest it again.</p>
+                  <div className="acts"><button className="btn" onClick={() => setDeclining(true)}>Decline this prospect</button></div>
+                </>)}
+            <p className="small muted">Delete is for mistakes and duplicates only.</p>
+            <div className="acts"><button className="btn sm danger" onClick={remove}>Delete for good</button></div>
+          </section>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function FollowUpEdit({ a, onSave }: { a: Account; onSave: (b: Record<string, unknown>) => void }) {
+  const [date, setDate] = useState(a.next_follow_up ?? '')
+  const [note, setNote] = useState(a.follow_up_note ?? '')
+  const changed = date !== (a.next_follow_up ?? '') || note !== (a.follow_up_note ?? '')
+  return (
+    <form className="frm row" onSubmit={e => { e.preventDefault(); onSave({ next_follow_up: date || null, follow_up_note: note || null }) }}>
+      <label>Follow up on<input type="date" className="inp" value={date} onChange={e => setDate(e.target.value)} /></label>
+      <label className="grow">What to do<input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. call back after the holidays" /></label>
+      {changed && <button className="btn sm dark">Save</button>}
+    </form>
+  )
+}
+
+const FIELDS: { k: keyof Account; label: string; area?: boolean }[] = [
+  { k: 'name', label: 'Name' }, { k: 'city', label: 'City' }, { k: 'region', label: 'State' },
+  { k: 'website', label: 'Website' }, { k: 'instagram', label: 'Instagram' }, { k: 'email', label: 'Email' }, { k: 'phone', label: 'Phone' },
+  { k: 'why_prospect', label: 'Why this prospect', area: true }, { k: 'why_convert', label: 'Why it should convert', area: true },
+  { k: 'first_step', label: 'Suggested first step', area: true }, { k: 'sources', label: 'Sources', area: true },
+]
+
+function EditDetails({ a, onSave }: { a: Account; onSave: (b: Record<string, unknown>) => Promise<void> }) {
+  const [f, setF] = useState<Record<string, string>>(() => ({
+    ...Object.fromEntries(FIELDS.map(x => [x.k, String(a[x.k] ?? '')])), type: a.type ?? '', kind: a.kind,
+  }))
+  const [busy, setBusy] = useState(false)
+  return (
+    <form className="frm" onSubmit={async e => { e.preventDefault(); setBusy(true); await onSave(f); setBusy(false) }}>
+      <div className="two">
+        <label>Type<select className="inp" value={f.type} onChange={e => setF({ ...f, type: e.target.value })}><option value="">Not set</option>{TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</select></label>
+        <label>Business or person<select className="inp" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value })}><option value="business">Business</option><option value="person">Person</option></select></label>
+      </div>
+      {FIELDS.map(x => (
+        <label key={x.k}>{x.label}{x.area
+          ? <textarea className="inp" rows={3} value={f[x.k]} onChange={e => setF({ ...f, [x.k]: e.target.value })} />
+          : <input className="inp" value={f[x.k]} onChange={e => setF({ ...f, [x.k]: e.target.value })} />}</label>
+      ))}
+      <div className="acts"><button className="btn dark" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
+    </form>
+  )
+}
+
+function LogForm({ onAdd, today }: { onAdd: (b: { kind: string; note: string; on: string }) => Promise<void>; today: string }) {
+  const [kind, setKind] = useState('note')
+  const [note, setNote] = useState('')
+  const [on, setOn] = useState(today)
+  const [busy, setBusy] = useState(false)
+  return (
+    <form className="frm row" onSubmit={async e => { e.preventDefault(); if (!note.trim()) return; setBusy(true); await onAdd({ kind, note, on }); setNote(''); setBusy(false) }}>
+      <label>What<select className="inp" value={kind} onChange={e => setKind(e.target.value)}>
+        {LOG_KINDS.filter(k => !['stage', 'research', 'order', 'follow_up'].includes(k)).map(k => <option key={k} value={k}>{LOG_LABEL[k]}</option>)}
+      </select></label>
+      <label>When<input type="date" className="inp" value={on} onChange={e => setOn(e.target.value)} /></label>
+      <label className="grow">What happened<input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. owner loved House Seasoning, wants a price sheet" /></label>
+      <button className="btn sm dark" disabled={busy || !note.trim()}>Add</button>
+    </form>
+  )
+}
+
+function PersonForm({ onAdd }: { onAdd: (p: Record<string, string>) => Promise<void> }) {
+  const [open, setOpen] = useState(false)
+  const [p, setP] = useState({ name: '', role: '', email: '', phone: '', instagram: '' })
+  if (!open) return <div className="acts"><button className="btn sm" onClick={() => setOpen(true)}>Add a person</button></div>
+  return (
+    <form className="frm" onSubmit={async e => { e.preventDefault(); if (!p.name.trim()) return; await onAdd(p); setP({ name: '', role: '', email: '', phone: '', instagram: '' }); setOpen(false) }}>
+      <div className="two">
+        <label>Name<input className="inp" value={p.name} onChange={e => setP({ ...p, name: e.target.value })} autoFocus /></label>
+        <label>Role<input className="inp" value={p.role} onChange={e => setP({ ...p, role: e.target.value })} placeholder="owner, buyer…" /></label>
+        <label>Email<input className="inp" value={p.email} onChange={e => setP({ ...p, email: e.target.value })} /></label>
+        <label>Phone<input className="inp" value={p.phone} onChange={e => setP({ ...p, phone: e.target.value })} /></label>
+      </div>
+      <label>Instagram<input className="inp" value={p.instagram} onChange={e => setP({ ...p, instagram: e.target.value })} /></label>
+      <div className="acts"><button className="btn sm dark">Add</button><button type="button" className="btn sm" onClick={() => setOpen(false)}>Cancel</button></div>
+    </form>
+  )
+}
+
+function DeclineForm({ onDecline, onCancel, today }: { onDecline: (b: Record<string, string>) => Promise<void>; onCancel: () => void; today: string }) {
+  const [reason, setReason] = useState<'already_contacted' | 'not_a_fit' | ''>('')
+  const [how, setHow] = useState('email')
+  const [on, setOn] = useState(today)
+  const [note, setNote] = useState('')
+  return (
+    <form className="frm" onSubmit={async e => { e.preventDefault(); if (!reason) return; await onDecline(reason === 'already_contacted' ? { reason, how, on, note } : { reason, note }) }}>
+      <div className="chips">
+        <button type="button" className={`chip${reason === 'already_contacted' ? ' on' : ''}`} onClick={() => setReason('already_contacted')}>I already reached out</button>
+        <button type="button" className={`chip${reason === 'not_a_fit' ? ' on' : ''}`} onClick={() => setReason('not_a_fit')}>Not a fit</button>
+      </div>
+      {reason === 'already_contacted' && (
+        <>
+          <p className="small muted" style={{ margin: '4px 0' }}>It moves to Contacted and the follow-up dates start from the day you reached out.</p>
+          <div className="two">
+            <label>How<select className="inp" value={how} onChange={e => setHow(e.target.value)}>
+              <option value="email">Email</option><option value="visit">Visit</option><option value="call">Call</option><option value="faire_message">Faire message</option><option value="instagram">Instagram DM</option><option value="text">Text</option>
+            </select></label>
+            <label>When<input type="date" className="inp" value={on} onChange={e => setOn(e.target.value)} /></label>
+          </div>
+        </>
+      )}
+      {reason === 'not_a_fit' && <p className="small muted" style={{ margin: '4px 0' }}>It moves to Declined. Agents see your note and will not suggest it again.</p>}
+      {reason && <label>Note<input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder={reason === 'not_a_fit' ? 'why it is not a fit' : 'optional'} /></label>}
+      <div className="acts"><button className="btn dark" disabled={!reason}>Save</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+    </form>
+  )
+}
+
+/** Shows text with any web addresses as links (sources are usually URLs). */
+function Linked({ text }: { text: string }) {
+  return <>{text.split(/(https?:\/\/[^\s;,)]+)/g).map((part, i) => /^https?:\/\//.test(part) ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}</>
+}

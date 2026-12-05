@@ -13,7 +13,7 @@ export interface NavGroup { title: string | null; items: NavItem[] }
 export const NAV: NavGroup[] = [
   { title: null, items: [{ label: 'Today', href: '/today', icon: Sun, badge: 'waiting' }] },
   { title: 'Grow', items: [
-    { label: 'Pipeline', href: '/pipeline', icon: TrendingUp },
+    { label: 'CRM', href: '/crm', icon: TrendingUp },
     { label: 'Contacts', href: '/contacts', icon: Users },
     { label: 'Marketing', href: '/marketing', icon: Megaphone },
   ] },
@@ -39,7 +39,7 @@ export const NAV: NavGroup[] = [
 
 export const SETTINGS: NavItem = { label: 'Settings', href: '/settings', icon: Settings }
 
-// Phone bottom bar: four tabs plus More (Inventory in the middle, Kyle 2026-12-02). Pipeline lives in More.
+// Phone bottom bar: four tabs plus More (Inventory in the middle, Kyle 2026-12-02). The CRM lives in More.
 export const PHONE_TABS: NavItem[] = [
   { label: 'Today', href: '/today', icon: Sun, badge: 'waiting' },
   { label: 'Work', href: '/work', icon: ListTree },

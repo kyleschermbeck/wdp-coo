@@ -1,0 +1,433 @@
+import type { Client, InValue } from '@libsql/client'
+import { addDays, etDay, isDay } from './dateRange'
+
+// CRM (ticket A34, slice 1: outreach). One record per account: a business or a person, with its
+// contact people, a conversation log, a stage and the next follow-up date.
+// Scope decided with Kyle 2026-12-04/05 (wdp-c-suite ops/plans/crm-scope.md):
+// - Agents add prospects and notes directly. They never send anything, never delete, and change a
+//   stage only on Kyle's word (the agent route requires his words and logs them).
+// - Kyle can decline a prospect ("already reached out" or "not a fit") and add his own prospects,
+//   which are marked "needs research" until Sal fills them in.
+// - Follow-up dates come from the approved rules (revenue plan Q7) whenever the stage changes.
+
+export const TYPES = ['direct_customer', 'faire_retailer', 'direct_wholesale', 'gifting_buyer', 'fundraising_group', 'partner'] as const
+export type AccountType = typeof TYPES[number]
+export const TYPE_LABEL: Record<AccountType, string> = {
+  direct_customer: 'Direct customer', faire_retailer: 'Faire retailer', direct_wholesale: 'Direct wholesale',
+  gifting_buyer: 'Gifting buyer', fundraising_group: 'Fundraising group', partner: 'Partner',
+}
+
+export const STAGES = ['prospect', 'contacted', 'replied', 'sample_visit', 'first_order', 'repeat', 'not_now', 'lost', 'declined'] as const
+export type Stage = typeof STAGES[number]
+export const STAGE_LABEL: Record<Stage, string> = {
+  prospect: 'Prospect', contacted: 'Contacted', replied: 'Replied', sample_visit: 'Sample or visit',
+  first_order: 'First order', repeat: 'Repeat', not_now: 'Not now', lost: 'Lost', declined: 'Declined',
+}
+
+export const LOG_KINDS = ['note', 'email', 'faire_message', 'visit', 'call', 'instagram', 'text', 'order', 'research', 'stage', 'follow_up'] as const
+export type LogKind = typeof LOG_KINDS[number]
+export const LOG_LABEL: Record<LogKind, string> = {
+  note: 'Note', email: 'Email', faire_message: 'Faire message', visit: 'Visit', call: 'Call', instagram: 'Instagram DM',
+  text: 'Text', order: 'Order', research: 'Research', stage: 'Stage', follow_up: 'Follow-up',
+}
+
+export interface Account {
+  id: number
+  ref: string | null
+  name: string
+  kind: 'business' | 'person'
+  type: AccountType | null
+  stage: Stage
+  needs_research: number
+  city: string | null
+  region: string | null
+  website: string | null
+  instagram: string | null
+  email: string | null
+  phone: string | null
+  why_prospect: string | null
+  why_convert: string | null
+  first_step: string | null
+  sources: string | null
+  decline_reason: string | null
+  decline_note: string | null
+  next_follow_up: string | null
+  follow_up_note: string | null
+  follow_up_step: number
+  contacted_on: string | null
+  last_activity_on: string | null
+  added_by: string
+  created_at: string
+  updated_at: string
+}
+export interface Person { id: number; account_id: number; name: string; role: string | null; email: string | null; phone: string | null; instagram: string | null; source: string | null }
+export interface LogEntry { id: number; account_id: number; kind: LogKind; summary: string; occurred_on: string; by: string; created_at: string }
+
+let ready: Promise<void> | null = null
+
+/** Creates the CRM tables the first time they are needed (the app creates tables lazily). */
+export function ensureCrm(db: Client): Promise<void> {
+  if (!ready) {
+    ready = (async () => {
+      await db.execute(`CREATE TABLE IF NOT EXISTS crm_accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ref TEXT UNIQUE,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'business',
+        type TEXT,
+        stage TEXT NOT NULL DEFAULT 'prospect',
+        needs_research INTEGER NOT NULL DEFAULT 0,
+        city TEXT, region TEXT, website TEXT, instagram TEXT, email TEXT, phone TEXT,
+        why_prospect TEXT, why_convert TEXT, first_step TEXT, sources TEXT,
+        decline_reason TEXT, decline_note TEXT,
+        next_follow_up TEXT, follow_up_note TEXT, follow_up_step INTEGER NOT NULL DEFAULT 0,
+        contacted_on TEXT, last_activity_on TEXT,
+        added_by TEXT NOT NULL DEFAULT 'kyle',
+        created_at TEXT NOT NULL DEFAULT (datetime('now')),
+        updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`)
+      await db.execute(`CREATE TABLE IF NOT EXISTS crm_people (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL REFERENCES crm_accounts(id) ON DELETE CASCADE,
+        name TEXT NOT NULL, role TEXT, email TEXT, phone TEXT, instagram TEXT, source TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`)
+      await db.execute(`CREATE TABLE IF NOT EXISTS crm_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL REFERENCES crm_accounts(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        occurred_on TEXT NOT NULL,
+        by TEXT NOT NULL DEFAULT 'kyle',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS crm_accounts_due ON crm_accounts (next_follow_up)`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
+    })().catch(e => { ready = null; throw e })
+  }
+  return ready
+}
+
+export const today = () => etDay(Date.now())
+
+export const AGENT_NAME: Record<string, string> = { 'chief-of-staff': 'Rosemary', cso: 'Sal', cmo: 'Marti', coo: 'Ollie', cfo: 'Finny', cto: 'Tess', 'customer-officer': 'Cassie', 'creative-director': 'Cleo' }
+
+// ─── Follow-up rules (revenue plan Q7, approved 2026-12-04) ──────────────────
+// Contacted: follow up at about day 5, then about day 12; with no reply after that, move to Not now
+// and try again in 90 days. After a visit: one follow-up email 2 days later with the gift sheet.
+
+export interface FollowUp { next_follow_up: string | null; follow_up_note: string | null; follow_up_step: number }
+
+/** The follow-up an account gets when it enters a stage. `on` is the day the change happened. */
+export function followUpForStage(stage: Stage, on: string, kind: Account['kind']): FollowUp {
+  switch (stage) {
+    case 'contacted': return { next_follow_up: addDays(on, 5), follow_up_note: 'First follow-up (day 5)', follow_up_step: 1 }
+    case 'replied': return { next_follow_up: addDays(on, 2), follow_up_note: 'Reply and agree a next step', follow_up_step: 0 }
+    case 'sample_visit': return { next_follow_up: addDays(on, 2), follow_up_note: 'Follow-up email with the gift sheet (day 2)', follow_up_step: 0 }
+    case 'first_order':
+    case 'repeat': return kind === 'business'
+      ? { next_follow_up: addDays(on, 30), follow_up_note: 'Reorder note (30 days after the order)', follow_up_step: 0 }
+      : { next_follow_up: null, follow_up_note: null, follow_up_step: 0 }
+    case 'not_now': return { next_follow_up: addDays(on, 90), follow_up_note: 'Try again (90 days after Not now)', follow_up_step: 0 }
+    default: return { next_follow_up: null, follow_up_note: null, follow_up_step: 0 }
+  }
+}
+
+/** The next follow-up after Kyle marks a follow-up as sent while the account is still Contacted. */
+export function followUpAfterSent(a: Pick<Account, 'contacted_on' | 'follow_up_step'>, on: string): FollowUp {
+  const start = a.contacted_on && isDay(a.contacted_on) ? a.contacted_on : on
+  if (a.follow_up_step <= 1) {
+    const day12 = addDays(start, 12)
+    return { next_follow_up: day12 > on ? day12 : addDays(on, 7), follow_up_note: 'Second follow-up (day 12)', follow_up_step: 2 }
+  }
+  return { next_follow_up: addDays(on, 7), follow_up_note: 'No reply after two follow-ups: move to Not now?', follow_up_step: 3 }
+}
+
+// ─── Reading ─────────────────────────────────────────────────────────────────
+
+export const VIEWS = ['working', 'prospects', 'research', 'customers', 'not_now', 'declined', 'all'] as const
+export type View = typeof VIEWS[number]
+
+const VIEW_SQL: Record<View, string> = {
+  working: `stage NOT IN ('declined','lost','not_now')`,
+  prospects: `stage = 'prospect'`,
+  research: `needs_research = 1 AND stage NOT IN ('declined','lost')`,
+  customers: `stage IN ('first_order','repeat')`,
+  not_now: `stage IN ('not_now','lost')`,
+  declined: `stage = 'declined'`,
+  all: `1 = 1`,
+}
+
+const rowsOf = <T,>(r: { rows: unknown[] }) => r.rows.map(x => ({ ...(x as object) })) as T[]
+
+export async function listAccounts(db: Client, opts: { view?: string; type?: string; q?: string; limit?: number } = {}) {
+  await ensureCrm(db)
+  const view = (VIEWS as readonly string[]).includes(opts.view ?? '') ? opts.view as View : 'working'
+  const where = [VIEW_SQL[view]]
+  const args: InValue[] = []
+  if (opts.type && (TYPES as readonly string[]).includes(opts.type)) { where.push('type = ?'); args.push(opts.type) }
+  if (opts.q?.trim()) {
+    where.push(`(name LIKE ? OR city LIKE ? OR email LIKE ? OR instagram LIKE ? OR id IN (SELECT account_id FROM crm_people WHERE name LIKE ? OR email LIKE ?))`)
+    const like = `%${opts.q.trim()}%`
+    args.push(like, like, like, like, like, like)
+  }
+  const limit = Math.min(Math.max(opts.limit ?? 500, 1), 1000)
+  const rows = rowsOf<Account>(await db.execute({
+    sql: `SELECT * FROM crm_accounts WHERE ${where.join(' AND ')}
+          ORDER BY CASE WHEN next_follow_up IS NULL THEN 1 ELSE 0 END, next_follow_up, needs_research DESC, name COLLATE NOCASE LIMIT ${limit}`,
+    args,
+  }))
+  const counts = rowsOf<{ stage: Stage; n: number; research: number }>(await db.execute(
+    `SELECT stage, COUNT(*) AS n, SUM(needs_research) AS research FROM crm_accounts GROUP BY stage`))
+  const byStage = Object.fromEntries(STAGES.map(s => [s, 0])) as Record<Stage, number>
+  let research = 0
+  for (const c of counts) { byStage[c.stage] = Number(c.n); if (c.stage !== 'declined' && c.stage !== 'lost') research += Number(c.research ?? 0) }
+  return { view, accounts: rows, counts: { byStage, research } }
+}
+
+export async function getAccount(db: Client, id: number) {
+  await ensureCrm(db)
+  const a = rowsOf<Account>(await db.execute({ sql: `SELECT * FROM crm_accounts WHERE id = ?`, args: [id] }))[0]
+  if (!a) return null
+  const people = rowsOf<Person>(await db.execute({ sql: `SELECT * FROM crm_people WHERE account_id = ? ORDER BY id`, args: [id] }))
+  const log = rowsOf<LogEntry>(await db.execute({ sql: `SELECT * FROM crm_log WHERE account_id = ? ORDER BY occurred_on DESC, id DESC`, args: [id] }))
+  return { account: a, people, log }
+}
+
+/** Follow-ups due today or earlier, oldest first, with each account's last log line. */
+export async function dueFollowUps(db: Client, on = today()) {
+  await ensureCrm(db)
+  const rows = rowsOf<Account & { last_summary: string | null; last_kind: string | null }>(await db.execute({
+    sql: `SELECT a.*, l.summary AS last_summary, l.kind AS last_kind FROM crm_accounts a
+          LEFT JOIN crm_log l ON l.id = (SELECT id FROM crm_log WHERE account_id = a.id ORDER BY occurred_on DESC, id DESC LIMIT 1)
+          WHERE a.next_follow_up IS NOT NULL AND a.next_follow_up <= ? AND a.stage NOT IN ('declined','lost')
+          ORDER BY a.next_follow_up, a.name COLLATE NOCASE`,
+    args: [on],
+  }))
+  const research = Number((await db.execute(`SELECT COUNT(*) AS n FROM crm_accounts WHERE needs_research = 1 AND stage NOT IN ('declined','lost')`)).rows[0]?.n ?? 0)
+  return { today: on, due: rows, research }
+}
+
+// ─── Writing ─────────────────────────────────────────────────────────────────
+
+const clean = (v: unknown, max = 2000): string | null => {
+  if (typeof v !== 'string') return null
+  const t = v.trim()
+  return t ? t.slice(0, max) : null
+}
+
+export class CrmError extends Error { constructor(msg: string, public status = 400) { super(msg) } }
+
+export async function addLog(db: Client, accountId: number, kind: LogKind, summary: string, by: string, on = today()) {
+  await db.execute({ sql: `INSERT INTO crm_log (account_id, kind, summary, occurred_on, by) VALUES (?, ?, ?, ?, ?)`, args: [accountId, kind, summary.slice(0, 4000), on, by] })
+  await db.execute({ sql: `UPDATE crm_accounts SET last_activity_on = CASE WHEN last_activity_on IS NULL OR last_activity_on < ? THEN ? ELSE last_activity_on END, updated_at = datetime('now') WHERE id = ?`, args: [on, on, accountId] })
+}
+
+async function setFields(db: Client, id: number, f: Record<string, InValue>) {
+  const keys = Object.keys(f)
+  if (!keys.length) return
+  await db.execute({ sql: `UPDATE crm_accounts SET ${keys.map(k => `${k} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`, args: [...keys.map(k => f[k]), id] })
+}
+
+async function mustGet(db: Client, id: number): Promise<Account> {
+  const a = rowsOf<Account>(await db.execute({ sql: `SELECT * FROM crm_accounts WHERE id = ?`, args: [id] }))[0]
+  if (!a) throw new CrmError('Account not found', 404)
+  return a
+}
+
+/** Moves an account to a stage, sets the follow-up from the rules and logs the change. */
+export async function changeStage(db: Client, id: number, stage: Stage, by: string, opts: { on?: string; why?: string } = {}) {
+  if (!(STAGES as readonly string[]).includes(stage)) throw new CrmError('Unknown stage')
+  const a = await mustGet(db, id)
+  const on = opts.on && isDay(opts.on) ? opts.on : today()
+  const f: Record<string, InValue> = { stage, ...followUpForStage(stage, on, a.kind) }
+  if (stage === 'contacted') f.contacted_on = on
+  if (stage !== 'declined') { f.decline_reason = null; f.decline_note = null }
+  await setFields(db, id, f)
+  if (a.stage !== stage) await addLog(db, id, 'stage', `${STAGE_LABEL[a.stage] ?? a.stage} → ${STAGE_LABEL[stage]}${opts.why ? `. ${opts.why}` : ''}`, by, on)
+}
+
+export interface ProspectIn {
+  ref?: string; name?: string; kind?: string; type?: string; city?: string; region?: string; website?: string; instagram?: string
+  email?: string; phone?: string; why_prospect?: string; why_convert?: string; first_step?: string; sources?: string
+  people?: { name?: string; role?: string; email?: string; phone?: string; instagram?: string; source?: string }[]
+  note?: string
+}
+
+const DETAIL_FIELDS = ['city', 'region', 'website', 'instagram', 'email', 'phone', 'why_prospect', 'why_convert', 'first_step', 'sources'] as const
+
+function details(p: ProspectIn) {
+  const f: Record<string, InValue> = {}
+  for (const k of DETAIL_FIELDS) { const v = clean(p[k], k.startsWith('why') || k === 'sources' ? 4000 : 500); if (v !== null) f[k] = v }
+  if (p.type && (TYPES as readonly string[]).includes(p.type)) f.type = p.type
+  if (p.kind === 'business' || p.kind === 'person') f.kind = p.kind
+  return f
+}
+
+async function addPeople(db: Client, id: number, people: ProspectIn['people']) {
+  for (const x of (people ?? []).slice(0, 20)) {
+    const name = clean(x?.name, 200)
+    if (!name) continue
+    const dupe = (await db.execute({ sql: `SELECT id FROM crm_people WHERE account_id = ? AND lower(name) = lower(?)`, args: [id, name] })).rows[0]
+    if (dupe) continue
+    await db.execute({ sql: `INSERT INTO crm_people (account_id, name, role, email, phone, instagram, source) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      args: [id, name, clean(x.role, 200), clean(x.email, 200), clean(x.phone, 60), clean(x.instagram, 100), clean(x.source, 500)] })
+  }
+}
+
+/**
+ * Adds a prospect, or (for agents) fills in one that already exists with the same ref or name.
+ * Kyle's own additions are marked "needs research". Declined accounts are never touched or re-added.
+ */
+export async function upsertProspect(db: Client, p: ProspectIn, by: string): Promise<{ id: number; status: 'added' | 'updated' | 'declined' }> {
+  await ensureCrm(db)
+  const name = clean(p.name, 200)
+  if (!name) throw new CrmError('A prospect needs a name')
+  const ref = clean(p.ref, 120)
+  const existing = rowsOf<Account>(await db.execute({
+    sql: `SELECT * FROM crm_accounts WHERE (? IS NOT NULL AND ref = ?) OR lower(name) = lower(?) ORDER BY id LIMIT 1`, args: [ref, ref, name] }))[0]
+  if (existing) {
+    if (existing.stage === 'declined') return { id: existing.id, status: 'declined' }
+    const f = details(p)
+    if (ref && !existing.ref) f.ref = ref
+    await setFields(db, existing.id, f)
+    await addPeople(db, existing.id, p.people)
+    const note = clean(p.note, 2000)
+    if (note) {
+      const seen = (await db.execute({ sql: `SELECT 1 FROM crm_log WHERE account_id = ? AND summary LIKE ?`, args: [existing.id, `%${note}%`] })).rows[0]
+      if (!seen) await addLog(db, existing.id, 'note', note, by)
+    }
+    return { id: existing.id, status: 'updated' }
+  }
+  const f = details(p)
+  const res = await db.execute({
+    sql: `INSERT INTO crm_accounts (ref, name, kind, stage, needs_research, added_by) VALUES (?, ?, ?, 'prospect', ?, ?)`,
+    args: [ref, name, p.kind === 'person' ? 'person' : 'business', by === 'kyle' ? 1 : 0, by],
+  })
+  const id = Number(res.lastInsertRowid)
+  await setFields(db, id, f)
+  await addPeople(db, id, p.people)
+  await addLog(db, id, 'note', by === 'kyle' ? `Added by Kyle. Needs research.${p.note ? ' ' + p.note : ''}` : `Added by ${AGENT_NAME[by] ?? by}.${p.note ? ' ' + p.note : ''}`, by)
+  return { id, status: 'added' }
+}
+
+/** Sal fills in a prospect Kyle added, then clears "needs research". */
+export async function completeResearch(db: Client, id: number, p: ProspectIn, by: string) {
+  const a = await mustGet(db, id)
+  if (a.stage === 'declined') throw new CrmError('This account was declined by Kyle')
+  const f = details(p)
+  f.needs_research = 0
+  await setFields(db, id, f)
+  await addPeople(db, id, p.people)
+  await addLog(db, id, 'research', p.note?.trim() || 'Research done: why, contact details and a first step added.', by)
+}
+
+/** Kyle's edits to the details on the account page. */
+export async function updateDetails(db: Client, id: number, p: ProspectIn & { name?: string; next_follow_up?: string | null; follow_up_note?: string | null }) {
+  await mustGet(db, id)
+  const f: Record<string, InValue> = {}
+  for (const k of DETAIL_FIELDS) if (k in p) f[k] = clean(p[k], k.startsWith('why') || k === 'sources' ? 4000 : 500)
+  if ('name' in p) { const n = clean(p.name, 200); if (!n) throw new CrmError('Name cannot be empty'); f.name = n }
+  if ('type' in p) f.type = p.type && (TYPES as readonly string[]).includes(p.type) ? p.type : null
+  if (p.kind === 'business' || p.kind === 'person') f.kind = p.kind
+  if ('next_follow_up' in p) {
+    if (p.next_follow_up !== null && !isDay(p.next_follow_up)) throw new CrmError('Follow-up date must be YYYY-MM-DD')
+    f.next_follow_up = p.next_follow_up ?? null
+  }
+  if ('follow_up_note' in p) f.follow_up_note = clean(p.follow_up_note, 300)
+  await setFields(db, id, f)
+}
+
+export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'decline', 'log', 'add_person', 'remove_person', 'stage'] as const
+export type ActionName = typeof ACTIONS[number]
+export interface ActionIn {
+  action?: string; on?: string; note?: string; reason?: string; how?: string; kind?: string; stage?: string; days?: number
+  person?: { name?: string; role?: string; email?: string; phone?: string; instagram?: string; source?: string }; person_id?: number
+}
+
+const HOW: Record<string, LogKind> = { email: 'email', faire_message: 'faire_message', visit: 'visit', call: 'call', instagram: 'instagram', text: 'text' }
+
+/** The one-tap actions on Today and the account page. Returns the updated account. */
+export async function runAction(db: Client, id: number, x: ActionIn, by: string) {
+  await ensureCrm(db)
+  const a = await mustGet(db, id)
+  const on = x.on && isDay(x.on) ? x.on : today()
+  const note = clean(x.note, 2000)
+  switch (x.action) {
+    case 'sent': {
+      // A message went out. From a prospect (or a Not now retry) that is the first touch; while Contacted it is a follow-up.
+      const how = HOW[x.how ?? ''] ?? 'email'
+      if (a.stage === 'prospect' || a.stage === 'not_now') {
+        await addLog(db, id, how, note ?? 'First message sent.', by, on)
+        await changeStage(db, id, 'contacted', by, { on })
+      } else if (a.stage === 'contacted') {
+        await addLog(db, id, 'follow_up', note ?? (a.follow_up_step <= 1 ? 'First follow-up sent.' : 'Follow-up sent.'), by, on)
+        await setFields(db, id, { ...followUpAfterSent(a, on) })
+      } else {
+        await addLog(db, id, how, note ?? 'Message sent.', by, on)
+        await setFields(db, id, { next_follow_up: addDays(on, 5), follow_up_note: 'Check for a reply', follow_up_step: 0 })
+      }
+      break
+    }
+    case 'replied':
+      await addLog(db, id, HOW[x.how ?? ''] ?? 'email', note ?? 'They replied.', by, on)
+      if (!['first_order', 'repeat'].includes(a.stage)) await changeStage(db, id, 'replied', by, { on })
+      break
+    case 'visited':
+      await addLog(db, id, 'visit', note ?? 'Visited with a sample.', by, on)
+      if (!['first_order', 'repeat'].includes(a.stage)) await changeStage(db, id, 'sample_visit', by, { on })
+      else await setFields(db, id, { next_follow_up: addDays(on, 2), follow_up_note: 'Follow-up email (day 2)', follow_up_step: 0 })
+      break
+    case 'not_now':
+      await changeStage(db, id, 'not_now', by, { on, why: note ?? undefined })
+      break
+    case 'snooze': {
+      const days = Math.min(Math.max(Math.round(Number(x.days) || 3), 1), 60)
+      const base = a.next_follow_up && a.next_follow_up > on ? a.next_follow_up : on
+      await setFields(db, id, { next_follow_up: addDays(base, days) })
+      await addLog(db, id, 'follow_up', `Snoozed ${days} day${days === 1 ? '' : 's'}.${note ? ' ' + note : ''}`, by, on)
+      break
+    }
+    case 'decline': {
+      if (by !== 'kyle') throw new CrmError('Only Kyle can decline a prospect', 403)
+      if (x.reason === 'already_contacted') {
+        const how = HOW[x.how ?? ''] ?? 'email'
+        await addLog(db, id, how, `Kyle had already reached out${x.how ? ` (${LOG_LABEL[how].toLowerCase()})` : ''}.${note ? ' ' + note : ''}`, by, on)
+        await changeStage(db, id, 'contacted', by, { on })
+        await setFields(db, id, { needs_research: 0 })
+      } else if (x.reason === 'not_a_fit') {
+        await changeStage(db, id, 'declined', by, { why: note ? `Not a fit: ${note}` : 'Not a fit.' })
+        await setFields(db, id, { decline_reason: 'not_a_fit', decline_note: note, needs_research: 0, next_follow_up: null, follow_up_note: null })
+      } else throw new CrmError('Decline needs a reason: already_contacted or not_a_fit')
+      break
+    }
+    case 'log': {
+      const kind = (LOG_KINDS as readonly string[]).includes(x.kind ?? '') ? x.kind as LogKind : 'note'
+      if (!note) throw new CrmError('Write what happened')
+      await addLog(db, id, kind, note, by, on)
+      break
+    }
+    case 'add_person':
+      if (!clean(x.person?.name, 200)) throw new CrmError('A person needs a name')
+      await addPeople(db, id, [x.person ?? {}])
+      break
+    case 'remove_person':
+      await db.execute({ sql: `DELETE FROM crm_people WHERE id = ? AND account_id = ?`, args: [Number(x.person_id) || 0, id] })
+      break
+    case 'stage': {
+      if (!(STAGES as readonly string[]).includes(x.stage ?? '')) throw new CrmError('Unknown stage')
+      await changeStage(db, id, x.stage as Stage, by, { on, why: note ?? undefined })
+      break
+    }
+    default:
+      throw new CrmError('Unknown action')
+  }
+  return getAccount(db, id)
+}
+
+export async function deleteAccount(db: Client, id: number) {
+  await mustGet(db, id)
+  await db.execute({ sql: `DELETE FROM crm_log WHERE account_id = ?`, args: [id] })
+  await db.execute({ sql: `DELETE FROM crm_people WHERE account_id = ?`, args: [id] })
+  await db.execute({ sql: `DELETE FROM crm_accounts WHERE id = ?`, args: [id] })
+}

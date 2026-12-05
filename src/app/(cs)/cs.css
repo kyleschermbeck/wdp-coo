@@ -159,6 +159,32 @@ a.key:hover { background: var(--sel); }
 .cs-sheet-h { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line); }
 .cs-sheet-b { padding: 6px 16px 16px; font-size: 13.5px; }
 
+/* CRM (A34) */
+.inp { border: 1px solid var(--line2); background: #fff; border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; color: var(--fg); min-width: 0; }
+textarea.inp { width: 100%; resize: vertical; }
+.frm { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.frm label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.frm label .inp { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.frm.row { flex-direction: row; flex-wrap: wrap; align-items: flex-end; }
+.frm.row .grow { flex: 1; min-width: 180px; }
+.frm .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.err { color: var(--red); font-size: 12.5px; margin: 6px 0; }
+.due { font-size: 12.5px; }
+.due.on { color: var(--red); font-weight: 600; }
+.due.on .muted { font-weight: 400; }
+.crm-h { margin-bottom: 14px; }
+.crm-h h2 { font-size: 22px; font-weight: 600; margin: 4px 0 6px; }
+.crm-h .chips { align-items: center; }
+.kv { display: flex; gap: 10px; padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; overflow-wrap: anywhere; }
+.kv:first-of-type { border-top: 0; }
+.kv > span:first-child { width: 80px; flex: none; color: var(--muted); font-size: 12px; }
+.pre { white-space: pre-wrap; margin: 0 0 4px; overflow-wrap: anywhere; }
+.clamp2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.warnc { background: var(--red-bg); border-color: #EBC3BA; }
+.btn.danger { color: var(--red); border-color: #EBC3BA; }
+.btn:disabled { opacity: .5; cursor: default; }
+.cs-sheet-b.frm { margin-top: 0; max-height: 75vh; overflow-y: auto; }
+
 @media (max-width: 767px) {
   .phead { padding: 14px 14px 10px; }
   .phead h1 { font-size: 21px; }
@@ -174,4 +200,9 @@ a.key:hover { background: var(--sel); }
   .mini, .hide-ph { display: none; }
   .cs-sheet { left: 0; right: 0; top: auto; bottom: 0; transform: none; width: auto; max-width: none; border-radius: 18px 18px 0 0; padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
   .md { font-size: 15px; }
+  .stages { display: flex; overflow-x: auto; gap: 6px; }
+  .stg { flex: 0 0 auto; min-width: 74px; padding: 6px 8px; }
+  .stg b { font-size: 17px; }
+  .stg span { font-size: 9px; white-space: nowrap; }
+  .frm .two { grid-template-columns: 1fr; }
 }
