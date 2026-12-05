@@ -127,6 +127,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
                 <Link href={`/crm/${a.id}`}>{a.name}</Link>
                 <StagePill stage={a.stage} />
                 {a.needs_research ? <span className="pill wait">Needs research</span> : null}
+                {a.draft_text ? <span className="pill prog">Message ready</span> : null}
               </div>
               <div className="s">
                 <span className="tx">{typeLabel(a.type)}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}{a.stage === 'declined' && a.decline_note ? ` · ${a.decline_note}` : ''}</span>

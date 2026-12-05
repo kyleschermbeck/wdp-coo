@@ -31,7 +31,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   } catch (e) { return fail(e) }
 }
 
-// One-tap actions: sent, replied, visited, not_now, snooze, decline, log, add_person, remove_person, stage.
+// One-tap actions: sent, replied, visited, not_now, snooze, decline, log, add_person, remove_person, stage, draft, clear_draft.
 export async function POST(req: NextRequest, ctx: Ctx) {
   const id = await idOf(ctx)
   if (!id) return NextResponse.json({ error: 'Not found' }, { status: 404 })

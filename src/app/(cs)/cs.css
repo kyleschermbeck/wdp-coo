@@ -212,3 +212,10 @@ textarea.inp { width: 100%; resize: vertical; }
   .stg span { font-size: 9px; white-space: nowrap; }
   .frm .two { grid-template-columns: 1fr; }
 }
+
+/* Suggested message (A34, 2026-12-05) */
+.draft { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 10px 0; background: #fffdf8; }
+.draft-h { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.draft-why { margin: 6px 0 0; }
+.draft textarea { width: 100%; font: inherit; line-height: 1.45; margin-top: 8px; resize: vertical; }
+.draft-peek { margin: 8px 0 0; cursor: pointer; }

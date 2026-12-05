@@ -59,6 +59,14 @@ export interface Account {
   added_by: string
   created_at: string
   updated_at: string
+  // Suggested message (Kyle, 2026-12-05): one draft at a time, written by an agent or edited by Kyle.
+  // Agents never send it; Kyle copies it, sends it himself and taps Sent, which logs the text and clears it.
+  draft_text: string | null
+  draft_subject: string | null
+  draft_channel: string | null
+  draft_why: string | null
+  draft_by: string | null
+  draft_on: string | null
 }
 export type AccountRow = Account & { orders_count: number | null; total_spent: number | null; last_order_on: string | null }
 export interface Person { id: number; account_id: number; name: string; role: string | null; email: string | null; phone: string | null; instagram: string | null; source: string | null }
@@ -111,6 +119,10 @@ export function ensureCrm(db: Client): Promise<void> {
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_order_links_account ON crm_order_links (account_id)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_accounts_due ON crm_accounts (next_follow_up)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
+      // Suggested message columns (added 2026-12-05; safe no-op once present).
+      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT']) {
+        try { await db.execute(`ALTER TABLE crm_accounts ADD COLUMN ${col}`) } catch { /* already exists */ }
+      }
     })().catch(e => { ready = null; throw e })
   }
   return ready
@@ -361,25 +373,48 @@ export async function updateDetails(db: Client, id: number, p: ProspectIn & { na
   await setFields(db, id, f)
 }
 
-export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'decline', 'log', 'add_person', 'remove_person', 'stage'] as const
+export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'decline', 'log', 'add_person', 'remove_person', 'stage', 'draft', 'clear_draft'] as const
 export type ActionName = typeof ACTIONS[number]
 export interface ActionIn {
   action?: string; on?: string; note?: string; reason?: string; how?: string; kind?: string; stage?: string; days?: number
   person?: { name?: string; role?: string; email?: string; phone?: string; instagram?: string; source?: string }; person_id?: number
+  /** For 'sent': true when Kyle sent the suggested message; note then holds the text he sent. For 'draft': the new text. */
+  draft?: boolean; text?: string; subject?: string; channel?: string; why?: string
 }
 
 const HOW: Record<string, LogKind> = { email: 'email', faire_message: 'faire_message', visit: 'visit', call: 'call', instagram: 'instagram', text: 'text' }
+export const DRAFT_CHANNELS = ['faire_message', 'email', 'instagram', 'text'] as const
+export const CHANNEL_LABEL: Record<string, string> = { faire_message: 'Faire message', email: 'Email', instagram: 'Instagram DM', text: 'Text' }
+const NO_DRAFT = { draft_text: null, draft_subject: null, draft_channel: null, draft_why: null, draft_by: null, draft_on: null }
+
+export interface DraftIn { text?: string; subject?: string; channel?: string; why?: string }
+
+/** Saves the account's suggested message (one at a time; a new one replaces the old). Nothing is sent. */
+export async function setDraft(db: Client, id: number, d: DraftIn, by: string) {
+  await ensureCrm(db)
+  const a = await mustGet(db, id)
+  if (a.stage === 'declined') throw new CrmError('This account is declined; no messages for it', 409)
+  const text = clean(d.text, 6000)
+  if (!text) throw new CrmError('A suggested message needs text')
+  const channel = (DRAFT_CHANNELS as readonly string[]).includes(d.channel ?? '') ? d.channel! : (a.draft_channel ?? (a.type === 'faire_retailer' ? 'faire_message' : 'email'))
+  await setFields(db, id, {
+    draft_text: text, draft_subject: channel === 'email' ? clean(d.subject, 300) ?? (by === 'kyle' ? a.draft_subject : null) : null, draft_channel: channel,
+    draft_why: clean(d.why, 1000) ?? (by === 'kyle' ? a.draft_why : null), draft_by: by, draft_on: today(),
+  })
+}
 
 /** The one-tap actions on Today and the account page. Returns the updated account. */
 export async function runAction(db: Client, id: number, x: ActionIn, by: string) {
   await ensureCrm(db)
   const a = await mustGet(db, id)
   const on = x.on && isDay(x.on) ? x.on : today()
-  const note = clean(x.note, 2000)
+  const note = clean(x.note, x.draft ? 6000 : 2000)
   switch (x.action) {
     case 'sent': {
       // A message went out. From a prospect (or a Not now retry) that is the first touch; while Contacted it is a follow-up.
-      const how = HOW[x.how ?? ''] ?? 'email'
+      // When it was the suggested message, the log keeps the exact text Kyle sent and the suggestion is cleared.
+      const how = HOW[x.how ?? ''] ?? HOW[x.draft ? a.draft_channel ?? '' : ''] ?? 'email'
+      if (x.draft) await setFields(db, id, NO_DRAFT)
       if (a.stage === 'prospect' || a.stage === 'not_now') {
         await addLog(db, id, how, note ?? 'First message sent.', by, on)
         await changeStage(db, id, 'contacted', by, { on })
@@ -442,6 +477,12 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
       await changeStage(db, id, x.stage as Stage, by, { on, why: note ?? undefined })
       break
     }
+    case 'draft':
+      await setDraft(db, id, { text: x.text, subject: x.subject, channel: x.channel, why: x.why }, by)
+      break
+    case 'clear_draft':
+      await setFields(db, id, NO_DRAFT)
+      break
     default:
       throw new CrmError('Unknown action')
   }

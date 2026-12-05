@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { STAGE_LABEL, TYPE_LABEL, type Account, type AccountType, type Stage } from '@/lib/crm'
+import Link from 'next/link'
+import { AGENT_NAME, CHANNEL_LABEL, STAGE_LABEL, TYPE_LABEL, type Account, type AccountType, type Stage } from '@/lib/crm'
 
 // Small shared pieces for the CRM screens (A34). Styles live in src/app/(cs)/cs.css.
 
@@ -34,7 +35,7 @@ export const act = (id: number, body: Record<string, unknown>) =>
   api(`/api/crm/accounts/${id}`, { method: 'POST', body: JSON.stringify(body) })
 
 /** Buttons that fit the account's stage: what Kyle most likely did. */
-export function QuickActions({ a, onDone, compact }: { a: Pick<Account, 'id' | 'stage'>; onDone: () => void; compact?: boolean }) {
+export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account, 'id' | 'stage'>; onDone: () => void; compact?: boolean; hideSent?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const run = async (key: string, body: Record<string, unknown>) => {
@@ -46,12 +47,71 @@ export function QuickActions({ a, onDone, compact }: { a: Pick<Account, 'id' | '
   if (a.stage === 'declined' || a.stage === 'lost') return null
   return (
     <div className="acts">
-      <button className={`btn dark${sm}`} disabled={!!busy} onClick={() => run('sent', { action: 'sent' })}>{busy === 'sent' ? 'Saving…' : sentLabel}</button>
+      {!hideSent && <button className={`btn dark${sm}`} disabled={!!busy} onClick={() => run('sent', { action: 'sent' })}>{busy === 'sent' ? 'Saving…' : sentLabel}</button>}
       <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('replied', { action: 'replied' })}>Replied</button>
       <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('visited', { action: 'visited' })}>Visited</button>
       {a.stage !== 'not_now' && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('not_now', { action: 'not_now' })}>Not now</button>}
       <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('snooze', { action: 'snooze', days: 3 })}>Snooze 3 days</button>
       {err && <span className="err">{err}</span>}
+    </div>
+  )
+}
+
+type DraftAccount = Pick<Account, 'id' | 'stage' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on'>
+
+/**
+ * The account's suggested message (Kyle, 2026-12-05). Agents write it straight into the CRM; Kyle reads it here,
+ * edits if he likes, copies it, sends it himself (Faire, Gmail, Instagram) and taps "Sent it", which logs the exact text.
+ * Nothing on this card sends anything. Remount with a key on draft_on + draft_text so edits reset when it changes.
+ */
+export function SuggestedMessage({ a, onDone, compact }: { a: DraftAccount; onDone: (r?: unknown) => void; compact?: boolean }) {
+  const [text, setText] = useState(a.draft_text ?? '')
+  const [subject, setSubject] = useState(a.draft_subject ?? '')
+  const [open, setOpen] = useState(!compact)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  if (!a.draft_text) return null
+  const channel = a.draft_channel ?? 'email'
+  const changed = text !== (a.draft_text ?? '') || subject !== (a.draft_subject ?? '')
+  const author = a.draft_by === 'kyle' ? 'Edited by you' : `Suggested by ${AGENT_NAME[a.draft_by ?? ''] ?? a.draft_by ?? 'an agent'}`
+  const run = async (key: string, body: Record<string, unknown>) => {
+    setBusy(key); setErr(null)
+    try { onDone(await act(a.id, body)) } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
+  }
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000) }
+    catch { setErr('Could not copy. Select the text and copy it by hand.') }
+  }
+  const sentNote = channel === 'email' && subject.trim() ? `Subject: ${subject.trim()}\n\n${text}` : text
+  const sm = compact ? ' sm' : ''
+  return (
+    <div className="draft">
+      <div className="draft-h">
+        <b>Suggested message</b>
+        <span className="pill todo">{CHANNEL_LABEL[channel] ?? channel}</span>
+        {a.draft_by !== 'kyle' && <span className="pill wait">Not reviewed</span>}
+        <span className="muted small">{author}{a.draft_on ? ` · ${fmtDay(a.draft_on)}` : ''}</span>
+      </div>
+      {a.draft_why && <p className="small muted draft-why">{a.draft_why}</p>}
+      {compact && !open ? (
+        <p className="tx clamp2 draft-peek" onClick={() => setOpen(true)}>{text}</p>
+      ) : (
+        <div className="frm">
+          {channel === 'email' && <label>Subject<input className="inp" value={subject} onChange={e => setSubject(e.target.value)} /></label>}
+          <textarea className="inp" rows={compact ? 6 : 9} value={text} onChange={e => setText(e.target.value)} aria-label="Suggested message" />
+        </div>
+      )}
+      <div className="acts">
+        <button className={`btn${sm}`} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        <button className={`btn dark${sm}`} disabled={!!busy || !text.trim()} onClick={() => run('sent', { action: 'sent', draft: true, note: sentNote, how: channel })}
+          title="Tap after you've sent it yourself. Logs the exact text and sets the next follow-up.">{busy === 'sent' ? 'Saving…' : 'I sent it'}</button>
+        {compact && !open && <button className={`btn${sm}`} onClick={() => setOpen(true)}>Read and edit</button>}
+        {changed && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('draft', { action: 'draft', text, subject })}>{busy === 'draft' ? 'Saving…' : 'Save edits'}</button>}
+        {!compact && <button className={`btn${sm}`} disabled={!!busy} onClick={() => { if (confirm('Discard this suggested message?')) run('clear', { action: 'clear_draft' }) }}>Discard</button>}
+        {compact && <Link className="small" href={`/crm/${a.id}`}>Open</Link>}
+      </div>
+      {err && <p className="err">{err}</p>}
     </div>
   )
 }

@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useState } from 'react'
 import { LOG_LABEL, type Account, type LogKind } from '@/lib/crm'
-import { Due, QuickActions, StagePill, api } from './shared'
+import { Due, QuickActions, StagePill, SuggestedMessage, api } from './shared'
 
 // "Follow up today" on Today (A34): accounts due today or overdue, with one-tap marks.
 
@@ -26,7 +26,8 @@ export function FollowUpsCard() {
           <div className="t"><Link href={`/crm/${a.id}`}>{a.name}</Link><StagePill stage={a.stage} /></div>
           <div className="s"><Due a={a} today={d.today} /></div>
           {a.last_summary && <div className="s"><span className="tx clamp2">Last: {a.last_kind ? `${LOG_LABEL[a.last_kind] ?? a.last_kind}, ` : ''}{a.last_summary}</span></div>}
-          <QuickActions a={a} onDone={load} compact />
+          <SuggestedMessage key={`${a.draft_on}|${a.draft_text}`} a={a} onDone={() => load()} compact />
+          <QuickActions a={a} onDone={load} compact hideSent={!!a.draft_text} />
         </div>
       ))}
       {d && d.research > 0 && <p className="small muted" style={{ margin: '8px 0 0' }}><Link href="/crm">{d.research} prospect{d.research === 1 ? '' : 's'}</Link> you added {d.research === 1 ? 'is' : 'are'} waiting on Sal&apos;s research.</p>}

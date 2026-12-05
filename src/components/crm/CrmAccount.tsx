@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { AGENT_NAME as FIRST, LOG_KINDS, LOG_LABEL, STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, type Account, type LogEntry, type Person } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
-import { Due, QuickActions, StagePill, act, api, fmtDay, typeLabel } from './shared'
+import { Due, QuickActions, StagePill, SuggestedMessage, act, api, fmtDay, typeLabel } from './shared'
 
 // One account (A34): next step, why, contact details, people and the full conversation log.
 
@@ -75,7 +75,8 @@ export function CrmAccount({ id }: { id: number }) {
             <section className="card">
               <h3 className="card-h"><span>Next step</span></h3>
               <div><Due a={a} today={today} /></div>
-              <QuickActions a={a} onDone={load} />
+              <SuggestedMessage key={`${a.draft_on}|${a.draft_text}`} a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
+              <QuickActions a={a} onDone={load} hideSent={!!a.draft_text} />
               <FollowUpEdit key={`${a.next_follow_up}|${a.follow_up_note}`} a={a} onSave={patch} />
               <div className="frm row">
                 <label>Stage
