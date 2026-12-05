@@ -219,3 +219,15 @@ textarea.inp { width: 100%; resize: vertical; }
 .draft-why { margin: 6px 0 0; }
 .draft textarea { width: 100%; font: inherit; line-height: 1.45; margin-top: 8px; resize: vertical; }
 .draft-peek { margin: 8px 0 0; cursor: pointer; }
+
+/* CRM account cards, three across (Kyle, 2026-12-05) */
+.acards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+.acard { display: block; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; color: inherit; text-decoration: none; min-width: 0; }
+a.acard:hover { border-color: var(--line2); box-shadow: 0 1px 4px rgba(28, 26, 23, .06); }
+.acard .t { font-weight: 500; display: flex; flex-wrap: wrap; gap: 4px 7px; align-items: center; }
+.acard .t .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.acard .s { font-size: 12.5px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; }
+.acard .s .tx { flex: 1; min-width: 0; }
+.acard .acts { margin-top: 8px; }
+@media (max-width: 1100px) { .acards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .acards { grid-template-columns: 1fr; gap: 8px; } }

@@ -107,24 +107,25 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
       )}
 
       {view === 'subscribers' ? (
-        <div className="card">
+        <>
           <p className="small muted" style={{ marginTop: 0 }}>Klaviyo subscribers who have never ordered. They are not in your working list until you make one a prospect.</p>
-          {!subs ? <p className="empty">Loading…</p> : shownSubs.length === 0 ? <p className="empty">No subscribers to show.</p> : shownSubs.map(x => (
-            <div className="item" key={x.klaviyo_id}>
+          {!subs ? <p className="empty">Loading…</p> : shownSubs.length === 0 ? <p className="empty">No subscribers to show.</p> : <div className="acards">{shownSubs.map(x => (
+            <div className="acard" key={x.klaviyo_id}>
               <div className="t"><span>{[x.first_name, x.last_name].filter(Boolean).join(' ') || x.email}</span></div>
               <div className="s"><span className="tx">{x.email}{x.lists ? ` · ${x.lists}` : ''}{x.subscribed_at ? ` · since ${fmtDay(x.subscribed_at.slice(0, 10))}` : ''}</span></div>
               <div className="acts"><button className="btn sm" onClick={() => makeProspect(x)}>Make a prospect</button></div>
             </div>
-          ))}
-        </div>
+          ))}</div>}
+        </>
       ) : (
-        <div className="card">
+        <>
           {!data ? <p className="empty">Loading…</p> : data.accounts.length === 0 ? (
             <p className="empty">{view === 'research' ? 'Nothing waiting on research.' : view === 'declined' ? 'Nothing declined.' : view === 'customers' ? 'No orders linked yet. Press Refresh to pull orders from Shopify.' : 'No accounts here yet.'}</p>
-          ) : data.accounts.map(a => (
-            <div className="item" key={a.id}>
+          ) : <div className="acards">{data.accounts.map(a => (
+            // The whole card opens the account (Kyle, 2026-12-05: cards, three across, to save room).
+            <Link className="acard" href={`/crm/${a.id}`} key={a.id}>
               <div className="t">
-                <Link href={`/crm/${a.id}`}>{a.name}</Link>
+                <span className="nm">{a.name}</span>
                 <StagePill stage={a.stage} />
                 {a.needs_research ? <span className="pill wait">Needs research</span> : null}
                 {a.draft_text ? <span className="pill prog">Message ready</span> : null}
@@ -133,10 +134,10 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
                 <span className="tx">{typeLabel(a.type)}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}{a.stage === 'declined' && a.decline_note ? ` · ${a.decline_note}` : ''}</span>
               </div>
               {a.orders_count ? <div className="s"><span className="tx">{a.orders_count} order{a.orders_count === 1 ? '' : 's'} · {usd(a.total_spent)}{a.last_order_on ? ` · last ${fmtDay(a.last_order_on)}` : ''}</span></div> : null}
-              {a.stage !== 'declined' && (a.next_follow_up || !a.orders_count) && <div className="s"><Due a={a} today={today} /></div>}
-            </div>
-          ))}
-        </div>
+              {a.stage !== 'declined' && (a.next_follow_up || !a.orders_count) && <div className="s"><span className="tx clamp2"><Due a={a} today={today} /></span></div>}
+            </Link>
+          ))}</div>}
+        </>
       )}
     </>
   )
