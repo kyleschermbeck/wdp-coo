@@ -5,14 +5,15 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, needsContact, type AccountRow, type Stage, type View } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
+import { CrmFunnel } from './CrmFunnel'
 import { Due, StagePill, api, fmtDay, typeLabel } from './shared'
 
 // CRM list (A34): every account, filtered by view and type, with "Add prospect".
 // Since the Contacts merge it also holds every customer (from Shopify orders) and Klaviyo subscribers.
 
-type Tab = View | 'subscribers'
+type Tab = View | 'subscribers' | 'funnel'
 const VIEW_TABS: { key: Tab; label: string }[] = [
-  { key: 'working', label: 'Working' }, { key: 'prospects', label: 'Prospects' }, { key: 'research', label: 'Needs research' },
+  { key: 'funnel', label: 'Funnel' }, { key: 'working', label: 'Working' }, { key: 'prospects', label: 'Prospects' }, { key: 'research', label: 'Needs research' },
   { key: 'customers', label: 'Customers' }, { key: 'subscribers', label: 'Subscribers' },
   { key: 'not_now', label: 'Not now and lost' }, { key: 'declined', label: 'Declined' },
 ]
@@ -30,12 +31,14 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
   const [err, setErr] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [refreshing, setRefreshing] = useState<string | null>(null)
+  const [fkey, setFkey] = useState(0)   // remounts the Funnel tab after Refresh pulls new orders
   const [today] = useState(() => etDay(Date.now()))
   const router = useRouter()
 
   const load = useCallback(async () => {
     setErr(null)
     try {
+      if (view === 'funnel') return
       if (view === 'subscribers') { setSubs((await api<{ subscribers: Sub[] }>('/api/crm/subscribers')).subscribers); return }
       const sp = new URLSearchParams({ view })
       if (type) sp.set('type', type)
@@ -54,6 +57,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
       setRefreshing('Getting subscribers from Klaviyo…')
       await api('/api/klaviyo/sync', { method: 'POST' }).catch(() => null)
       await load()
+      setFkey(k => k + 1)
     } catch (e) { setErr((e as Error).message) } finally { setRefreshing(null) }
   }
 
@@ -69,7 +73,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
   const shownSubs = (subs ?? []).filter(x => !q.trim() || `${x.email} ${x.first_name ?? ''} ${x.last_name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <>
-      {by && (
+      {by && view !== 'funnel' && (
         <div className="stages">
           {STAGES.filter(s => s !== 'declined' && s !== 'lost').map(s => <div className="stg" key={s}><b>{by[s] ?? 0}</b><span>{STAGE_LABEL[s]}</span></div>)}
         </div>
@@ -83,13 +87,13 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
           ))}
         </div>
         <div className="chips">
-          {view !== 'subscribers' && (
+          {view !== 'subscribers' && view !== 'funnel' && (
             <select className="inp" value={type} onChange={e => setType(e.target.value)} aria-label="Type">
               <option value="">All types</option>
               {TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
             </select>
           )}
-          <input className="inp" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} aria-label="Search" />
+          {view !== 'funnel' && <input className="inp" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} aria-label="Search" />}
           <button className="btn" onClick={refresh} disabled={!!refreshing} title="Get new orders from Shopify and subscribers from Klaviyo">{refreshing ? 'Refreshing…' : 'Refresh'}</button>
           <button className="btn dark" onClick={() => setAdding(true)}>Add prospect</button>
         </div>
@@ -106,7 +110,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
         </div>
       )}
 
-      {view === 'subscribers' ? (
+      {view === 'funnel' ? <CrmFunnel key={fkey} /> : view === 'subscribers' ? (
         <>
           <p className="small muted" style={{ marginTop: 0 }}>Klaviyo subscribers who have never ordered. They are not in your working list until you make one a prospect.</p>
           {!subs ? <p className="empty">Loading…</p> : shownSubs.length === 0 ? <p className="empty">No subscribers to show.</p> : <div className="acards">{shownSubs.map(x => (
