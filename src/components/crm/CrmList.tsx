@@ -1,32 +1,42 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
-import { STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, type Account, type Stage, type View } from '@/lib/crm'
+import { STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, type AccountRow, type Stage, type View } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
-import { Due, StagePill, api, typeLabel } from './shared'
+import { Due, StagePill, api, fmtDay, typeLabel } from './shared'
 
 // CRM list (A34): every account, filtered by view and type, with "Add prospect".
+// Since the Contacts merge it also holds every customer (from Shopify orders) and Klaviyo subscribers.
 
-const VIEW_TABS: { key: View; label: string }[] = [
+type Tab = View | 'subscribers'
+const VIEW_TABS: { key: Tab; label: string }[] = [
   { key: 'working', label: 'Working' }, { key: 'prospects', label: 'Prospects' }, { key: 'research', label: 'Needs research' },
-  { key: 'customers', label: 'Customers' }, { key: 'not_now', label: 'Not now and lost' }, { key: 'declined', label: 'Declined' },
+  { key: 'customers', label: 'Customers' }, { key: 'subscribers', label: 'Subscribers' },
+  { key: 'not_now', label: 'Not now and lost' }, { key: 'declined', label: 'Declined' },
 ]
 
-interface ListOut { view: View; accounts: Account[]; counts: { byStage: Record<Stage, number>; research: number } }
+interface ListOut { view: View; accounts: AccountRow[]; counts: { byStage: Record<Stage, number>; research: number }; customers: { count: number; repeat: number; spent: number } }
+interface Sub { klaviyo_id: string; email: string; first_name: string | null; last_name: string | null; subscribed_at: string | null; lists: string | null }
+const usd = (n: number | null | undefined) => (n ?? 0).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
-export function CrmList() {
-  const [view, setView] = useState<View>('working')
+export function CrmList({ initialView, initialQ }: { initialView?: string; initialQ?: string }) {
+  const [view, setView] = useState<Tab>(() => VIEW_TABS.some(v => v.key === initialView) || initialView === 'all' ? initialView as Tab : 'working')
   const [type, setType] = useState('')
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(initialQ ?? '')
   const [data, setData] = useState<ListOut | null>(null)
+  const [subs, setSubs] = useState<Sub[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const [refreshing, setRefreshing] = useState<string | null>(null)
   const [today] = useState(() => etDay(Date.now()))
+  const router = useRouter()
 
   const load = useCallback(async () => {
     setErr(null)
     try {
+      if (view === 'subscribers') { setSubs((await api<{ subscribers: Sub[] }>('/api/crm/subscribers')).subscribers); return }
       const sp = new URLSearchParams({ view })
       if (type) sp.set('type', type)
       if (q.trim()) sp.set('q', q.trim())
@@ -36,7 +46,27 @@ export function CrmList() {
 
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t) }, [load, q])
 
+  // Pulls new orders and customers from Shopify and subscribers from Klaviyo, then links orders to accounts.
+  const refresh = async () => {
+    setRefreshing('Getting new orders from Shopify…'); setErr(null)
+    try {
+      await api('/api/shopify/sync', { method: 'POST' })
+      setRefreshing('Getting subscribers from Klaviyo…')
+      await api('/api/klaviyo/sync', { method: 'POST' }).catch(() => null)
+      await load()
+    } catch (e) { setErr((e as Error).message) } finally { setRefreshing(null) }
+  }
+
+  const makeProspect = async (x: Sub) => {
+    try {
+      const name = [x.first_name, x.last_name].filter(Boolean).join(' ') || x.email
+      const r = await api<{ id: number }>('/api/crm/accounts', { method: 'POST', body: JSON.stringify({ name, email: x.email, kind: 'person', type: 'direct_customer', research: false, note: `From Klaviyo subscribers${x.lists ? ` (${x.lists})` : ''}.` }) })
+      router.push(`/crm/${r.id}`)
+    } catch (e) { setErr((e as Error).message) }
+  }
+
   const by = data?.counts.byStage
+  const shownSubs = (subs ?? []).filter(x => !q.trim() || `${x.email} ${x.first_name ?? ''} ${x.last_name ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()))
   return (
     <>
       {by && (
@@ -53,33 +83,60 @@ export function CrmList() {
           ))}
         </div>
         <div className="chips">
-          <select className="inp" value={type} onChange={e => setType(e.target.value)} aria-label="Type">
-            <option value="">All types</option>
-            {TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
-          </select>
+          {view !== 'subscribers' && (
+            <select className="inp" value={type} onChange={e => setType(e.target.value)} aria-label="Type">
+              <option value="">All types</option>
+              {TYPES.map(t => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+            </select>
+          )}
           <input className="inp" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} aria-label="Search" />
+          <button className="btn" onClick={refresh} disabled={!!refreshing} title="Get new orders from Shopify and subscribers from Klaviyo">{refreshing ? 'Refreshing…' : 'Refresh'}</button>
           <button className="btn dark" onClick={() => setAdding(true)}>Add prospect</button>
         </div>
       </div>
+      {refreshing && <p className="small muted">{refreshing}</p>}
       {adding && <AddProspect onClose={() => setAdding(false)} onAdded={() => { setAdding(false); setView('research'); load() }} />}
       {err && <p className="err">{err}</p>}
-      <div className="card">
-        {!data ? <p className="empty">Loading…</p> : data.accounts.length === 0 ? (
-          <p className="empty">{view === 'research' ? 'Nothing waiting on research.' : view === 'declined' ? 'Nothing declined.' : 'No accounts here yet.'}</p>
-        ) : data.accounts.map(a => (
-          <div className="item" key={a.id}>
-            <div className="t">
-              <Link href={`/crm/${a.id}`}>{a.name}</Link>
-              <StagePill stage={a.stage} />
-              {a.needs_research ? <span className="pill wait">Needs research</span> : null}
+
+      {view === 'customers' && data && (
+        <div className="nums wide">
+          <div><b>{data.customers.count}</b><span>Customers</span></div>
+          <div><b>{data.customers.repeat} ({data.customers.count ? Math.round(data.customers.repeat / data.customers.count * 100) : 0}%)</b><span>Repeat</span></div>
+          <div><b>{usd(data.customers.spent)}</b><span>Revenue</span></div>
+        </div>
+      )}
+
+      {view === 'subscribers' ? (
+        <div className="card">
+          <p className="small muted" style={{ marginTop: 0 }}>Klaviyo subscribers who have never ordered. They are not in your working list until you make one a prospect.</p>
+          {!subs ? <p className="empty">Loading…</p> : shownSubs.length === 0 ? <p className="empty">No subscribers to show.</p> : shownSubs.map(x => (
+            <div className="item" key={x.klaviyo_id}>
+              <div className="t"><span>{[x.first_name, x.last_name].filter(Boolean).join(' ') || x.email}</span></div>
+              <div className="s"><span className="tx">{x.email}{x.lists ? ` · ${x.lists}` : ''}{x.subscribed_at ? ` · since ${fmtDay(x.subscribed_at.slice(0, 10))}` : ''}</span></div>
+              <div className="acts"><button className="btn sm" onClick={() => makeProspect(x)}>Make a prospect</button></div>
             </div>
-            <div className="s">
-              <span className="tx">{typeLabel(a.type)}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}{a.stage === 'declined' && a.decline_note ? ` · ${a.decline_note}` : ''}</span>
+          ))}
+        </div>
+      ) : (
+        <div className="card">
+          {!data ? <p className="empty">Loading…</p> : data.accounts.length === 0 ? (
+            <p className="empty">{view === 'research' ? 'Nothing waiting on research.' : view === 'declined' ? 'Nothing declined.' : view === 'customers' ? 'No orders linked yet. Press Refresh to pull orders from Shopify.' : 'No accounts here yet.'}</p>
+          ) : data.accounts.map(a => (
+            <div className="item" key={a.id}>
+              <div className="t">
+                <Link href={`/crm/${a.id}`}>{a.name}</Link>
+                <StagePill stage={a.stage} />
+                {a.needs_research ? <span className="pill wait">Needs research</span> : null}
+              </div>
+              <div className="s">
+                <span className="tx">{typeLabel(a.type)}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}{a.stage === 'declined' && a.decline_note ? ` · ${a.decline_note}` : ''}</span>
+              </div>
+              {a.orders_count ? <div className="s"><span className="tx">{a.orders_count} order{a.orders_count === 1 ? '' : 's'} · {usd(a.total_spent)}{a.last_order_on ? ` · last ${fmtDay(a.last_order_on)}` : ''}</span></div> : null}
+              {a.stage !== 'declined' && (a.next_follow_up || !a.orders_count) && <div className="s"><Due a={a} today={today} /></div>}
             </div>
-            {a.stage !== 'declined' && <div className="s"><Due a={a} today={today} /></div>}
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </>
   )
 }

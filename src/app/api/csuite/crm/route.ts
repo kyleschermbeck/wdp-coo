@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 import { getDb } from '@/lib/db'
+import { accountOrders, syncOrdersSafely } from '@/lib/crmOrders'
 import { CrmError, STAGES, addLog, changeStage, completeResearch, dueFollowUps, getAccount, listAccounts, upsertProspect, type ProspectIn, type Stage } from '@/lib/crm'
 
 export const dynamic = 'force-dynamic'
@@ -40,12 +41,12 @@ export async function POST(req: NextRequest) {
   const db = await getDb()
   try {
     switch (x.op) {
-      case 'list': return NextResponse.json(await listAccounts(db, { view: x.view, type: x.type, q: x.q }))
+      case 'list': await syncOrdersSafely(db); return NextResponse.json(await listAccounts(db, { view: x.view, type: x.type, q: x.q }))
       case 'get': {
         const r = await getAccount(db, Number(x.id))
-        return r ? NextResponse.json(r) : NextResponse.json({ error: 'Not found' }, { status: 404 })
+        return r ? NextResponse.json({ ...r, ...(await accountOrders(db, Number(x.id))) }) : NextResponse.json({ error: 'Not found' }, { status: 404 })
       }
-      case 'due': return NextResponse.json(await dueFollowUps(db))
+      case 'due': await syncOrdersSafely(db); return NextResponse.json(await dueFollowUps(db))
       case 'add': {
         const list = Array.isArray(x.prospects) ? x.prospects : []
         if (!list.length) return NextResponse.json({ error: 'No prospects' }, { status: 400 })

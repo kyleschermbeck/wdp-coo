@@ -9,7 +9,9 @@ import { Due, QuickActions, StagePill, act, api, fmtDay, typeLabel } from './sha
 
 // One account (A34): next step, why, contact details, people and the full conversation log.
 
-interface Out { account: Account; people: Person[]; log: LogEntry[] }
+interface OrderOut { shopify_id: string; order_number: number | null; created_at: string; total: number | null; financial_status: string | null; fulfillment_status: string | null; faire: boolean; items: { title: string; quantity: number }[] }
+interface Totals { orders: number; spent: number; avg: number; units: number; first: string | null; last: string | null }
+interface Out { account: Account; people: Person[]; log: LogEntry[]; orders?: OrderOut[]; totals?: Totals }
 const who = (by: string) => (by === 'kyle' ? 'You' : by === 'system' ? 'Automatic' : FIRST[by] ?? by)
 const link = (v: string | null, kind: 'web' | 'ig' | 'mail' | 'tel') => {
   if (!v) return <span className="muted">Not found yet</span>
@@ -35,10 +37,10 @@ export function CrmAccount({ id }: { id: number }) {
   const a = d.account
 
   const patch = async (body: Record<string, unknown>) => {
-    try { setD(await api<Out>(`/api/crm/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(body) })); setErr(null) } catch (e) { setErr((e as Error).message) }
+    try { const r = await api<Out>(`/api/crm/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(body) }); setD(prev => ({ ...prev, ...r })); setErr(null) } catch (e) { setErr((e as Error).message) }
   }
   const doAct = async (body: Record<string, unknown>) => {
-    try { setD(await act(id, body) as Out); setErr(null) } catch (e) { setErr((e as Error).message) }
+    try { const r = await act(id, body) as Out; setD(prev => ({ ...prev, ...r })); setErr(null) } catch (e) { setErr((e as Error).message) }
   }
   const remove = async () => {
     if (!confirm(`Delete ${a.name} for good? Use this only for mistakes and duplicates. To keep agents from suggesting it again, use Decline instead.`)) return
@@ -54,7 +56,7 @@ export function CrmAccount({ id }: { id: number }) {
           <StagePill stage={a.stage} />
           <span className="pill todo">{typeLabel(a.type)}</span>
           {a.needs_research ? <span className="pill wait">Needs research</span> : null}
-          <span className="muted small">Added by {who(a.added_by)}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}</span>
+          <span className="muted small">{a.added_by === 'system' ? 'Added from Shopify orders' : `Added by ${who(a.added_by)}`}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}</span>
         </div>
       </div>
       {err && <p className="err">{err}</p>}
@@ -110,6 +112,8 @@ export function CrmAccount({ id }: { id: number }) {
         </div>
 
         <div>
+          {d.orders && d.orders.length > 0 && d.totals && <Orders orders={d.orders} totals={d.totals} />}
+
           <section className="card">
             <h3 className="card-h"><span>Contact details</span></h3>
             <div className="kv"><span>Website</span>{link(a.website, 'web')}</div>
@@ -130,6 +134,8 @@ export function CrmAccount({ id }: { id: number }) {
             ))}
             <PersonForm onAdd={person => doAct({ action: 'add_person', person })} />
           </section>
+
+          <EmailActivity emails={[a.email, ...d.people.map(p => p.email)].filter((e): e is string => !!e)} />
 
           <section className="card">
             <h3 className="card-h"><span>Remove</span></h3>
@@ -256,4 +262,67 @@ function DeclineForm({ onDecline, onCancel, today }: { onDecline: (b: Record<str
 /** Shows text with any web addresses as links (sources are usually URLs). */
 function Linked({ text }: { text: string }) {
   return <>{text.split(/(https?:\/\/[^\s;,)]+)/g).map((part, i) => /^https?:\/\//.test(part) ? <a key={i} href={part} target="_blank" rel="noreferrer">{part}</a> : part)}</>
+}
+
+const usd = (n: number | null) => (n === null ? '' : n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }))
+
+/** What the Contacts page used to show: orders, money and dates for this account. */
+function Orders({ orders, totals }: { orders: OrderOut[]; totals: Totals }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? orders : orders.slice(0, 5)
+  return (
+    <section className="card">
+      <h3 className="card-h"><span>Orders</span><span className="card-a">{totals.orders}</span></h3>
+      <div className="nums">
+        <div><b>{usd(totals.spent)}</b><span>Total spent</span></div>
+        <div><b>{usd(totals.avg)}</b><span>Average order</span></div>
+        <div><b>{totals.units}</b><span>Units</span></div>
+        <div><b>{fmtDay(totals.first)}</b><span>First order</span></div>
+      </div>
+      {shown.map(o => {
+        const off = ['voided', 'refunded'].includes((o.financial_status ?? '').toLowerCase())
+        return (
+          <div className="item" key={o.shopify_id}>
+            <div className="t"><span className={off ? 'strike' : ''}>#{o.order_number} · {usd(o.total)}</span>{o.faire && <span className="pill todo">Faire</span>}
+              <span className="muted small" style={{ marginLeft: 'auto' }}>{fmtDay(o.created_at.slice(0, 10))}</span></div>
+            <div className="s"><span className="tx">{o.items.map(i => `${i.title} × ${i.quantity}`).join(', ') || 'No items listed'}</span></div>
+            <div className="s"><span className="tx">{[o.financial_status, o.fulfillment_status ?? 'unfulfilled'].filter(Boolean).join(' · ')}</span></div>
+          </div>
+        )
+      })}
+      {orders.length > 5 && <div className="acts"><button className="btn sm" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${orders.length}`}</button></div>}
+    </section>
+  )
+}
+
+interface KEvent { id: string; datetime: string; metric: string; properties: Record<string, unknown> }
+const METRIC: Record<string, string> = { 'Received Email': 'Got an email', 'Opened Email': 'Opened an email', 'Clicked Email': 'Clicked a link', 'Placed Order': 'Placed an order', 'Unsubscribed': 'Unsubscribed', 'Subscribed to List': 'Subscribed' }
+
+/** Klaviyo email activity for the account's email addresses (read only, loaded when opened). */
+function EmailActivity({ emails }: { emails: string[] }) {
+  const [events, setEvents] = useState<(KEvent & { email: string })[] | null>(null)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  if (!emails.length) return null
+  const load = async () => {
+    setOpen(true); setBusy(true)
+    const out: (KEvent & { email: string })[] = []
+    for (const e of [...new Set(emails.map(x => x.toLowerCase()))].slice(0, 5)) {
+      try { const r = await api<{ events?: KEvent[] }>(`/api/klaviyo/events?email=${encodeURIComponent(e)}`); out.push(...(r.events ?? []).map(x => ({ ...x, email: e }))) } catch { /* Klaviyo not set up or no profile */ }
+    }
+    out.sort((x, y) => y.datetime.localeCompare(x.datetime))
+    setEvents(out); setBusy(false)
+  }
+  return (
+    <section className="card">
+      <h3 className="card-h"><span>Email activity</span><span className="card-a">Klaviyo</span></h3>
+      {!open ? <div className="acts" style={{ marginTop: 0 }}><button className="btn sm" onClick={load}>Show email opens and clicks</button></div>
+        : busy ? <p className="empty">Loading from Klaviyo…</p>
+        : !events?.length ? <p className="empty">No Klaviyo activity for this email.</p>
+        : events.slice(0, 30).map(e => {
+          const subj = typeof e.properties?.Subject === 'string' ? e.properties.Subject as string : typeof e.properties?.['Campaign Name'] === 'string' ? e.properties['Campaign Name'] as string : ''
+          return <div className="ev" key={e.id}><span className="tm">{fmtDay(e.datetime.slice(0, 10))}</span><span className="tx"><b>{METRIC[e.metric] ?? e.metric}</b>{subj ? ` · ${subj}` : ''}</span></div>
+        })}
+    </section>
+  )
 }

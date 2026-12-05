@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
 import { CrmError, deleteAccount, getAccount, runAction, updateDetails } from '@/lib/crm'
+import { accountOrders } from '@/lib/crmOrders'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,8 +15,9 @@ const fail = (e: unknown) => {
 export async function GET(_req: NextRequest, ctx: Ctx) {
   const id = await idOf(ctx)
   if (!id) return NextResponse.json({ error: 'Not found' }, { status: 404 })
-  const r = await getAccount(await getDb(), id)
-  return r ? NextResponse.json(r) : NextResponse.json({ error: 'Not found' }, { status: 404 })
+  const db = await getDb()
+  const r = await getAccount(db, id)
+  return r ? NextResponse.json({ ...r, ...(await accountOrders(db, id)) }) : NextResponse.json({ error: 'Not found' }, { status: 404 })
 }
 
 // Kyle edits details or the follow-up date.

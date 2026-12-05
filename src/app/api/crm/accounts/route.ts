@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
 import { CrmError, listAccounts, upsertProspect, type ProspectIn } from '@/lib/crm'
+import { syncOrdersSafely } from '@/lib/crmOrders'
 
 export const dynamic = 'force-dynamic'
 
@@ -8,6 +9,7 @@ export const dynamic = 'force-dynamic'
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams
   const db = await getDb()
+  await syncOrdersSafely(db)
   return NextResponse.json(await listAccounts(db, { view: sp.get('view') ?? undefined, type: sp.get('type') ?? undefined, q: sp.get('q') ?? undefined }))
 }
 
@@ -25,3 +27,4 @@ export async function POST(req: NextRequest) {
     throw e
   }
 }
+

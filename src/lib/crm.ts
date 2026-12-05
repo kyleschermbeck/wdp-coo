@@ -60,6 +60,7 @@ export interface Account {
   created_at: string
   updated_at: string
 }
+export type AccountRow = Account & { orders_count: number | null; total_spent: number | null; last_order_on: string | null }
 export interface Person { id: number; account_id: number; name: string; role: string | null; email: string | null; phone: string | null; instagram: string | null; source: string | null }
 export interface LogEntry { id: number; account_id: number; kind: LogKind; summary: string; occurred_on: string; by: string; created_at: string }
 
@@ -101,6 +102,13 @@ export function ensureCrm(db: Client): Promise<void> {
         by TEXT NOT NULL DEFAULT 'kyle',
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`)
+      // Orders linked to accounts (slice 2, Contacts merge). Filled by syncOrdersToCrm in crmOrders.ts.
+      await db.execute(`CREATE TABLE IF NOT EXISTS crm_order_links (
+        shopify_id TEXT PRIMARY KEY,
+        account_id INTEGER NOT NULL REFERENCES crm_accounts(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`)
+      await db.execute(`CREATE INDEX IF NOT EXISTS crm_order_links_account ON crm_order_links (account_id)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_accounts_due ON crm_accounts (next_follow_up)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
     })().catch(e => { ready = null; throw e })
@@ -149,7 +157,8 @@ export const VIEWS = ['working', 'prospects', 'research', 'customers', 'not_now'
 export type View = typeof VIEWS[number]
 
 const VIEW_SQL: Record<View, string> = {
-  working: `stage NOT IN ('declined','lost','not_now')`,
+  // Working is the outreach list: individual site buyers live under Customers, not here.
+  working: `stage NOT IN ('declined','lost','not_now') AND NOT (kind = 'person' AND stage IN ('first_order','repeat') AND next_follow_up IS NULL)`,
   prospects: `stage = 'prospect'`,
   research: `needs_research = 1 AND stage NOT IN ('declined','lost')`,
   customers: `stage IN ('first_order','repeat')`,
@@ -172,9 +181,16 @@ export async function listAccounts(db: Client, opts: { view?: string; type?: str
     args.push(like, like, like, like, like, like)
   }
   const limit = Math.min(Math.max(opts.limit ?? 500, 1), 1000)
-  const rows = rowsOf<Account>(await db.execute({
-    sql: `SELECT * FROM crm_accounts WHERE ${where.join(' AND ')}
-          ORDER BY CASE WHEN next_follow_up IS NULL THEN 1 ELSE 0 END, next_follow_up, needs_research DESC, name COLLATE NOCASE LIMIT ${limit}`,
+  const order = view === 'customers'
+    ? `last_order_on DESC, name COLLATE NOCASE`
+    : `CASE WHEN next_follow_up IS NULL THEN 1 ELSE 0 END, next_follow_up, needs_research DESC, name COLLATE NOCASE`
+  const rows = rowsOf<AccountRow>(await db.execute({
+    sql: `SELECT a.*, s.orders_count, s.total_spent, s.last_order_at, substr(s.last_order_at, 1, 10) AS last_order_on FROM crm_accounts a
+          LEFT JOIN (SELECT l.account_id, COUNT(*) AS orders_count, ROUND(SUM(COALESCE(o.current_total_price, o.total_price)), 2) AS total_spent, MAX(o.created_at) AS last_order_at
+                     FROM crm_order_links l JOIN shopify_orders o ON o.shopify_id = l.shopify_id
+                     WHERE lower(COALESCE(o.financial_status, '')) NOT IN ('voided', 'refunded') GROUP BY l.account_id) s ON s.account_id = a.id
+          WHERE ${where.join(' AND ')}
+          ORDER BY ${order} LIMIT ${limit}`,
     args,
   }))
   const counts = rowsOf<{ stage: Stage; n: number; research: number }>(await db.execute(
@@ -182,7 +198,12 @@ export async function listAccounts(db: Client, opts: { view?: string; type?: str
   const byStage = Object.fromEntries(STAGES.map(s => [s, 0])) as Record<Stage, number>
   let research = 0
   for (const c of counts) { byStage[c.stage] = Number(c.n); if (c.stage !== 'declined' && c.stage !== 'lost') research += Number(c.research ?? 0) }
-  return { view, accounts: rows, counts: { byStage, research } }
+  const money = rowsOf<{ customers: number; repeat: number; spent: number | null }>(await db.execute(`
+    SELECT COUNT(*) AS customers, SUM(CASE WHEN stage = 'repeat' THEN 1 ELSE 0 END) AS repeat,
+           (SELECT ROUND(SUM(COALESCE(o.current_total_price, o.total_price)), 2) FROM crm_order_links l JOIN shopify_orders o ON o.shopify_id = l.shopify_id
+            WHERE lower(COALESCE(o.financial_status, '')) NOT IN ('voided', 'refunded')) AS spent
+    FROM crm_accounts WHERE stage IN ('first_order', 'repeat')`))[0]
+  return { view, accounts: rows, counts: { byStage, research }, customers: { count: Number(money?.customers ?? 0), repeat: Number(money?.repeat ?? 0), spent: Number(money?.spent ?? 0) } }
 }
 
 export async function getAccount(db: Client, id: number) {
@@ -252,6 +273,8 @@ export interface ProspectIn {
   email?: string; phone?: string; why_prospect?: string; why_convert?: string; first_step?: string; sources?: string
   people?: { name?: string; role?: string; email?: string; phone?: string; instagram?: string; source?: string }[]
   note?: string
+  /** Kyle only: false when the record needs no research (a Klaviyo subscriber made into a prospect). */
+  research?: boolean
 }
 
 const DETAIL_FIELDS = ['city', 'region', 'website', 'instagram', 'email', 'phone', 'why_prospect', 'why_convert', 'first_step', 'sources'] as const
@@ -302,12 +325,12 @@ export async function upsertProspect(db: Client, p: ProspectIn, by: string): Pro
   const f = details(p)
   const res = await db.execute({
     sql: `INSERT INTO crm_accounts (ref, name, kind, stage, needs_research, added_by) VALUES (?, ?, ?, 'prospect', ?, ?)`,
-    args: [ref, name, p.kind === 'person' ? 'person' : 'business', by === 'kyle' ? 1 : 0, by],
+    args: [ref, name, p.kind === 'person' ? 'person' : 'business', by === 'kyle' && p.research !== false ? 1 : 0, by],
   })
   const id = Number(res.lastInsertRowid)
   await setFields(db, id, f)
   await addPeople(db, id, p.people)
-  await addLog(db, id, 'note', by === 'kyle' ? `Added by Kyle. Needs research.${p.note ? ' ' + p.note : ''}` : `Added by ${AGENT_NAME[by] ?? by}.${p.note ? ' ' + p.note : ''}`, by)
+  await addLog(db, id, 'note', by === 'kyle' ? `Added by Kyle.${p.research === false ? '' : ' Needs research.'}${p.note ? ' ' + p.note : ''}` : `Added by ${AGENT_NAME[by] ?? by}.${p.note ? ' ' + p.note : ''}`, by)
   return { id, status: 'added' }
 }
 

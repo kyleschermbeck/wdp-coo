@@ -5,11 +5,12 @@ import { CrmList } from '@/components/crm/CrmList'
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'CRM' }
 
-export default function CrmPage() {
+export default async function CrmPage({ searchParams }: { searchParams: Promise<{ view?: string; q?: string }> }) {
+  const { view, q } = await searchParams
   return (
     <div className="cs-page">
-      <PageHead title="CRM" sub="Every prospect and customer, one record each. Agents add and research; nothing is sent without you." />
-      <div className="cs-body"><CrmList /></div>
+      <PageHead title="CRM" sub="Every prospect, customer and retailer, one record each, with their orders. Agents add and research; nothing is sent without you." />
+      <div className="cs-body"><CrmList initialView={view} initialQ={q} /></div>
     </div>
   )
 }
