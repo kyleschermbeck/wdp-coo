@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
-import { STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, type AccountRow, type Stage, type View } from '@/lib/crm'
+import { STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, needsContact, type AccountRow, type Stage, type View } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
 import { Due, StagePill, api, fmtDay, typeLabel } from './shared'
 
@@ -129,6 +129,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
                 <StagePill stage={a.stage} />
                 {a.needs_research ? <span className="pill wait">Needs research</span> : null}
                 {a.draft_text ? <span className="pill prog">Message ready</span> : null}
+                {a.stage !== 'declined' && needsContact(a) ? <span className="pill todo">Needs contact info</span> : null}
               </div>
               <div className="s">
                 <span className="tx">{typeLabel(a.type)}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}{a.stage === 'declined' && a.decline_note ? ` · ${a.decline_note}` : ''}</span>

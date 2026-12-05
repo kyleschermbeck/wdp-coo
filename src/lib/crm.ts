@@ -69,6 +69,12 @@ export interface Account {
   draft_on: string | null
 }
 export type AccountRow = Account & { orders_count: number | null; total_spent: number | null; last_order_on: string | null }
+
+const CONTACT_KEYS = ['website', 'instagram', 'email', 'phone'] as const
+/** A business with no website, Instagram, email or phone on file. Kyle (2026-12-05) wants these tagged so he can add what he has by hand. */
+export function needsContact(a: Pick<Account, 'kind' | 'website' | 'instagram' | 'email' | 'phone'>) {
+  return a.kind === 'business' && !CONTACT_KEYS.some(k => String(a[k] ?? '').trim())
+}
 export interface Person { id: number; account_id: number; name: string; role: string | null; email: string | null; phone: string | null; instagram: string | null; source: string | null }
 export interface LogEntry { id: number; account_id: number; kind: LogKind; summary: string; occurred_on: string; by: string; created_at: string }
 

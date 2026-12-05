@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
-import { AGENT_NAME as FIRST, LOG_KINDS, LOG_LABEL, STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, type Account, type LogEntry, type Person } from '@/lib/crm'
+import { AGENT_NAME as FIRST, LOG_KINDS, LOG_LABEL, STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, needsContact, type Account, type LogEntry, type Person } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
 import { Due, QuickActions, StagePill, SuggestedMessage, act, api, fmtDay, typeLabel } from './shared'
 
@@ -115,13 +115,7 @@ export function CrmAccount({ id }: { id: number }) {
         <div>
           {d.orders && d.orders.length > 0 && d.totals && <Orders orders={d.orders} totals={d.totals} />}
 
-          <section className="card">
-            <h3 className="card-h"><span>Contact details</span></h3>
-            <div className="kv"><span>Website</span>{link(a.website, 'web')}</div>
-            <div className="kv"><span>Instagram</span>{link(a.instagram, 'ig')}</div>
-            <div className="kv"><span>Email</span>{link(a.email, 'mail')}</div>
-            <div className="kv"><span>Phone</span>{link(a.phone, 'tel')}</div>
-          </section>
+          <ContactCard key={`${a.website}|${a.instagram}|${a.email}|${a.phone}`} a={a} onSave={patch} />
 
           <section className="card">
             <h3 className="card-h"><span>People</span><span className="card-a">{d.people.length}</span></h3>
@@ -165,6 +159,39 @@ function FollowUpEdit({ a, onSave }: { a: Account; onSave: (b: Record<string, un
       <label className="grow">What to do<input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. call back after the holidays" /></label>
       {changed && <button className="btn sm dark">Save</button>}
     </form>
+  )
+}
+
+const CONTACTS = [
+  { k: 'website', label: 'Website', kind: 'web', ph: 'shopname.com' }, { k: 'instagram', label: 'Instagram', kind: 'ig', ph: '@handle' },
+  { k: 'email', label: 'Email', kind: 'mail', ph: 'buyer@shop.com' }, { k: 'phone', label: 'Phone', kind: 'tel', ph: '919-555-0100' },
+] as const
+
+// Contact details, editable in place. When nothing is on file the card is tagged and the form opens with one tap
+// (Kyle, 2026-12-05: he'll add what he has for the stores Sal couldn't find).
+function ContactCard({ a, onSave }: { a: Account; onSave: (b: Record<string, unknown>) => Promise<void> }) {
+  const missing = needsContact(a)
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [f, setF] = useState<Record<string, string>>(() => Object.fromEntries(CONTACTS.map(c => [c.k, a[c.k] ?? ''])))
+  return (
+    <section className="card">
+      <h3 className="card-h">
+        <span>Contact details</span>
+        <button className="btn sm" onClick={() => setOpen(!open)}>{open ? 'Close' : missing ? 'Add' : 'Edit'}</button>
+      </h3>
+      {open ? (
+        <form className="frm" onSubmit={async e => { e.preventDefault(); setBusy(true); await onSave(f); setBusy(false); setOpen(false) }}>
+          {CONTACTS.map(c => <label key={c.k}>{c.label}<input className="inp" value={f[c.k]} placeholder={c.ph} onChange={e => setF({ ...f, [c.k]: e.target.value })} /></label>)}
+          <div className="acts"><button className="btn dark" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
+        </form>
+      ) : (
+        <>
+          {CONTACTS.map(c => <div className="kv" key={c.k}><span>{c.label}</span>{link(a[c.k], c.kind)}</div>)}
+          {missing && <p className="small muted" style={{ margin: '6px 0 0' }}>Needs contact info: nothing public turned up. Tap Add to fill in what you have.</p>}
+        </>
+      )}
+    </section>
   )
 }
 
