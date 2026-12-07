@@ -72,11 +72,36 @@ export function withSections(notes: string | null | undefined, add: { tips?: str
   if (existing && hashtagsIn(existing.body).length < HASHTAG_COUNT && hashtagsIn(add.hashtags).length >= HASHTAG_COUNT) existing.body = add.hashtags!.trim()
   else put('Hashtags', add.hashtags)
   if (has('Tips') && has('Considerations')) secs = secs.filter(x => x.header.toLowerCase() !== 'tips & considerations')
+  return serializeNotes(sortSections(secs))
+}
+
+function sortSections(secs: NoteSection[]): NoteSection[] {
   const rank = (h: string) => {
     const i = ORDER.findIndex(([, name]) => name.toLowerCase() === h.toLowerCase())
     return i === -1 ? 99 : i
   }
-  return serializeNotes([...secs].sort((a, b) => rank(a.header) - rank(b.header)))
+  return [...secs].sort((a, b) => rank(a.header) - rank(b.header))
+}
+
+/** The current text of one notes section ('' when absent). */
+export function sectionBody(notes: string | null | undefined, header: string): string {
+  return parseNotes(notes).find(x => x.header.toLowerCase() === header.toLowerCase())?.body ?? ''
+}
+
+/**
+ * Replaces the SEO Heading and/or SEO Excerpt (adds them when absent). This is the one place existing text is overwritten,
+ * and only for these two fields; it backs the agents' approved "replace" operation.
+ */
+export function withSeoReplaced(notes: string | null | undefined, set: { seo_heading?: string; seo_excerpt?: string }): string {
+  const secs = parseNotes(notes)
+  for (const [h, v] of [['SEO Heading', set.seo_heading], ['SEO Excerpt', set.seo_excerpt]] as const) {
+    const text = (v ?? '').trim()
+    if (!text) continue
+    const at = secs.find(x => x.header.toLowerCase() === h.toLowerCase())
+    if (at) at.body = text
+    else secs.push({ header: h, body: text })
+  }
+  return serializeNotes(sortSections(secs))
 }
 
 // Site SEO (Kyle, 2026-12-07): the keywords go on the recipe's page on the site together with its page title (the SEO Heading)
@@ -101,4 +126,11 @@ export function seoChecks(f: { title: string | null | undefined; excerpt: string
     { label: 'Meta description is 140 to 160 characters', ok: excerpt.length >= 140 && excerpt.length <= 160 },
     { label: '8 to 12 keywords', ok: kws.length >= 8 && kws.length <= 12 },
   ]
+}
+
+/** Puts one keyword phrase first (the main keyword), keeping the rest in order. A phrase already in the list is moved, not duplicated. */
+export function promoteKeyword(keywords: string | null | undefined, first: string): string {
+  const lead = first.trim()
+  const rest = keywordList(keywords).filter(k => k.toLowerCase() !== lead.toLowerCase())
+  return [lead, ...rest].join(', ')
 }

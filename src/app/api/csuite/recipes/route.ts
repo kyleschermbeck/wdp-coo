@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 import { getDb } from '@/lib/db'
-import { missingSections, withSections } from '@/lib/recipeNotes'
+import { missingSections, promoteKeyword, sectionBody, withSections, withSeoReplaced } from '@/lib/recipeNotes'
 
 export const dynamic = 'force-dynamic'
 
@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic'
 // What it can do:
 // - list drafts with the required parts each one still lacks;
 // - fill in the missing Keywords, Tips, Considerations, Instagram Caption and 20 Hashtags on DRAFT recipes only.
-// It never touches a published recipe, never replaces text that is already there, never changes status, and cannot delete.
+// - replace (Kyle, 2026-12-07, for text he has approved): overwrite ONLY the SEO Heading, the SEO Excerpt and the main (first) keyword
+//   of DRAFT recipes. It returns what each field said before, so a change can be undone.
+// It never touches a published recipe, never replaces other text, never changes status, and cannot delete.
 
 const AGENTS = new Set(['chief-of-staff', 'cso', 'cmo', 'coo', 'cfo', 'cto', 'customer-officer', 'creative-director'])
 const MAX = 50
@@ -24,7 +26,7 @@ function secretOk(req: NextRequest): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-interface In { op?: string; agent?: string; recipes?: { id?: number; keywords?: string; tips?: string; considerations?: string; instagram_caption?: string; hashtags?: string; seo_heading?: string; seo_excerpt?: string }[] }
+interface In { op?: string; agent?: string; recipes?: { keywords_first?: string; id?: number; keywords?: string; tips?: string; considerations?: string; instagram_caption?: string; hashtags?: string; seo_heading?: string; seo_excerpt?: string }[] }
 
 export async function POST(req: NextRequest) {
   if (!secretOk(req)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -60,5 +62,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ results })
   }
 
-  return NextResponse.json({ error: 'op must be list or backfill' }, { status: 400 })
+  if (x.op === 'replace') {
+    const list = x.recipes ?? []
+    if (!Array.isArray(list) || list.length === 0 || list.length > MAX) return NextResponse.json({ error: `recipes must be 1 to ${MAX} items` }, { status: 400 })
+    const results: { id: number; result: string; was?: { seo_heading: string; seo_excerpt: string; keywords: string } }[] = []
+    for (const r of list) {
+      const id = Number(r.id)
+      if (!Number.isInteger(id)) { results.push({ id, result: 'skipped: bad id' }); continue }
+      const row = (await db.execute({ sql: `SELECT status, tagline, notes FROM recipes WHERE id = ?`, args: [id] })).rows[0]
+      if (!row) { results.push({ id, result: 'skipped: not found' }); continue }
+      if (String(row.status) !== 'draft') { results.push({ id, result: 'skipped: not a draft' }); continue }
+      const lead = String(r.keywords_first ?? '').trim()
+      if (!lead && !String(r.seo_heading ?? '').trim() && !String(r.seo_excerpt ?? '').trim()) { results.push({ id, result: 'skipped: nothing to change' }); continue }
+      const was = { seo_heading: sectionBody(String(row.notes ?? ''), 'SEO Heading'), seo_excerpt: sectionBody(String(row.notes ?? ''), 'SEO Excerpt'), keywords: String(row.tagline ?? '') }
+      const notes = withSeoReplaced(String(row.notes ?? ''), { seo_heading: r.seo_heading, seo_excerpt: r.seo_excerpt })
+      const keywords = lead ? promoteKeyword(was.keywords, lead) : was.keywords
+      await db.execute({ sql: `UPDATE recipes SET tagline = ?, notes = ? WHERE id = ?`, args: [keywords || null, notes, id] })
+      results.push({ id, result: 'replaced', was })
+    }
+    return NextResponse.json({ results })
+  }
+
+  return NextResponse.json({ error: 'op must be list, backfill or replace' }, { status: 400 })
 }
