@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { missingSections } from '@/lib/recipeNotes'
 
 // GET /api/recipes — list all saved recipes
 export async function GET(req: NextRequest) {
@@ -64,6 +65,12 @@ export async function PATCH(req: NextRequest) {
   const id = searchParams.get('id')
   if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 })
   const body = await req.json() as Record<string, string>
+  // A recipe goes live only with its Keywords, Tips and Considerations (Kyle, 2026-12-07).
+  if (body.status === 'published') {
+    const row = (await db.execute({ sql: 'SELECT notes, tagline FROM recipes WHERE id = ?', args: [parseInt(id)] })).rows[0]
+    const missing = missingSections(body.notes ?? String(row?.notes ?? ''), body.tagline ?? String(row?.tagline ?? ''))
+    if (missing.length) return NextResponse.json({ error: `Add ${missing.join(', ')} before publishing.`, missing }, { status: 400 })
+  }
   const updates = Object.entries(body).filter(([k]) => (PATCHABLE as readonly string[]).includes(k))
   if (!updates.length) return NextResponse.json({ error: 'no valid fields' }, { status: 400 })
   const setClauses = updates.map(([k]) => `${k} = ?`).join(', ')

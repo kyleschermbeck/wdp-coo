@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { FlaskConical, Wand2, RotateCcw, Save, ChevronDown, ChevronRight, ChevronLeft, CheckSquare, Square, Loader2, ChefHat, Clock, Leaf, Utensils, Sparkles, ArrowRight, X, Tag, UtensilsCrossed, Plus, Trash2 } from 'lucide-react'
+import { buildRecipeNotes, hashtagsIn, missingSections } from '@/lib/recipeNotes'
 
 const FONT = { fontFamily: "'Jost', system-ui, sans-serif" }
 
@@ -26,7 +27,10 @@ interface RecipeData {
   why?: string
   ingredients?: string
   steps?: string
+  tips?: string
   considerations?: string
+  instagram_caption?: string
+  hashtags?: string
   nutrition?: string
   keywords?: string
   seo_heading?: string
@@ -292,13 +296,7 @@ function RecipeLabPage() {
             blend_used: (r as RecipeData & { blend_used?: string }).blend_used ?? null,
             ingredients: r.ingredients ?? null,
             instructions: r.steps ?? null,
-            notes: [
-              r.why            ? `### Why You'll Love It\n${r.why}` : null,
-              r.considerations ? `### Tips & Considerations\n${r.considerations}` : null,
-              r.nutrition      ? `### Nutrition\n${r.nutrition}` : null,
-              r.seo_heading    ? `### SEO Heading\n${r.seo_heading}` : null,
-              r.seo_excerpt    ? `### SEO Excerpt\n${r.seo_excerpt}` : null,
-            ].filter(Boolean).join('\n\n'),
+            notes: buildRecipeNotes(r),
             status: 'draft',
           }),
         })
@@ -317,11 +315,16 @@ function RecipeLabPage() {
   }
 
   async function updateStatus(id: number, status: string) {
-    await fetch(`/api/recipes?id=${id}`, {
+    const res = await fetch(`/api/recipes?id=${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status }),
     })
+    if (!res.ok) {
+      const j = await res.json().catch(() => ({})) as { error?: string }
+      alert(j.error ?? 'Could not change the status.')
+      return
+    }
     setSavedRecipes(prev => prev.map(r => r.id === id ? { ...r, status } : r))
   }
 
@@ -378,14 +381,9 @@ function RecipeLabPage() {
         if (parsed.about) await updateField(id, 'description', parsed.about)
         if (parsed.ingredients) await updateField(id, 'ingredients', parsed.ingredients)
         if (parsed.steps) await updateField(id, 'instructions', parsed.steps)
-        if (parsed.considerations || parsed.why) {
-          const sections: string[] = []
-          if (parsed.why) sections.push(`### Why You'll Love It\n${parsed.why}`)
-          if (parsed.considerations) sections.push(`### Considerations\n${parsed.considerations}`)
-          if (parsed.seo_heading) sections.push(`### SEO Heading\n${parsed.seo_heading}`)
-          if (parsed.seo_excerpt) sections.push(`### SEO Excerpt\n${parsed.seo_excerpt}`)
-          if (sections.length) await updateField(id, 'notes', sections.join('\n\n'))
-        }
+        const regenNotes = buildRecipeNotes(parsed)
+        if (regenNotes) await updateField(id, 'notes', regenNotes)
+        if (parsed.keywords) await updateField(id, 'tagline', parsed.keywords)
         if (parsed.blend_used) await updateField(id, 'blend_used', parsed.blend_used)
         setRegenCardId(null)
         setRegenFeedback('')
@@ -473,13 +471,7 @@ function RecipeLabPage() {
           ingredients: recipe.ingredients ?? null,
           instructions: recipe.steps ?? null,
           // Store extended fields as labeled sections so they can be displayed in the card
-          notes: [
-            recipe.why            ? `### Why You'll Love It\n${recipe.why}` : null,
-            recipe.considerations ? `### Tips & Considerations\n${recipe.considerations}` : null,
-            recipe.nutrition      ? `### Nutrition\n${recipe.nutrition}` : null,
-            recipe.seo_heading    ? `### SEO Heading\n${recipe.seo_heading}` : null,
-            recipe.seo_excerpt    ? `### SEO Excerpt\n${recipe.seo_excerpt}` : null,
-          ].filter(Boolean).join('\n\n'),
+          notes: buildRecipeNotes(recipe),
           status: 'draft',
         }),
       })
@@ -1079,6 +1071,7 @@ function RecipeLabPage() {
 
                           <div className="mt-2 flex items-center justify-between gap-1">
                             <p className="text-[10px]" style={{ color: 'var(--wdp-ink-dim)' }}>{new Date(r.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>
+                            {missingSections(r.notes, r.tagline).length > 0 && <p className="text-[9px] font-semibold" style={{ color: 'var(--wdp-ink-dim)' }} title={`Missing: ${missingSections(r.notes, r.tagline).join(', ')}`}>Needs {missingSections(r.notes, r.tagline).length}</p>}
                             <select
                               value={r.status}
                               onClick={e => e.stopPropagation()}
@@ -1259,7 +1252,7 @@ function RecipeLabPage() {
                           />
                           {noteSections.filter(s => s.header === "Why You'll Love It").map((s, i) => (
                             <div key={i} className="rounded-xl p-4" style={{ background: 'var(--wdp-surface2)', border: '1px solid var(--wdp-border)' }}>
-                              <p className="text-[10px] font-bold text-ink/40 uppercase tracking-widest mb-2">{s.header}</p>
+                              <p className="text-[10px] font-bold text-ink/40 uppercase tracking-widest mb-2">{s.header}{s.header === 'Hashtags' ? ` · ${hashtagsIn(s.body).length} of 20` : ''}</p>
                               <EditableField
                                 value={s.body}
                                 onSave={v => updateNoteSection(r.id, s.header, v, noteSections)}
@@ -1282,18 +1275,16 @@ function RecipeLabPage() {
                               />
                             </div>
                           ))}
-                          {r.tagline && (
-                            <div>
-                              <p className="text-[10px] font-bold text-ink/40 uppercase tracking-widest mb-2">Keywords</p>
-                              <EditableField
-                                value={r.tagline}
-                                onSave={v => updateField(r.id, 'tagline', v)}
-                                className="text-xs text-ink/60"
-                                style={FONT}
-                                placeholder="Add keywords…"
-                              />
-                            </div>
-                          )}
+                          <div>
+                            <p className="text-[10px] font-bold text-ink/40 uppercase tracking-widest mb-2">Keywords <span className="normal-case font-normal tracking-normal text-ink/30">· SEO, main search phrase first</span></p>
+                            <EditableField
+                              value={r.tagline ?? ''}
+                              onSave={v => updateField(r.id, 'tagline', v)}
+                              className="text-xs text-ink/60"
+                              style={FONT}
+                              placeholder="Add keywords…"
+                            />
+                          </div>
                         </div>
                       )}
 
@@ -1454,7 +1445,12 @@ function RecipeLabPage() {
 
                       {cardTab === 'notes' && (
                         <div className="space-y-4 max-w-xl">
-                          {noteSections.filter(s => s.header === 'Tips & Considerations').map((s, i) => (
+                          {missingSections(r.notes, r.tagline).length > 0 && (
+                            <div className="rounded-xl p-3 text-xs" style={{ background: 'var(--wdp-surface)', border: '1px solid var(--wdp-border)', color: 'var(--wdp-ink-dim)' }}>
+                              Still needed before this can be published: <b>{missingSections(r.notes, r.tagline).join(', ')}</b>. Add them here, except Keywords, which are on the Overview tab.
+                            </div>
+                          )}
+                          {['Tips', 'Considerations', 'Tips & Considerations', 'Instagram Caption', 'Hashtags'].flatMap(h => noteSections.filter(s => s.header === h)).map((s, i) => (
                             <div key={i} className="rounded-xl p-4" style={{ background: 'var(--wdp-surface)', border: '1px solid var(--wdp-border)', boxShadow: 'var(--wdp-shadow)' }}>
                               <p className="text-[10px] font-bold text-ink/40 uppercase tracking-widest mb-2">{s.header}</p>
                               <EditableField

@@ -26,9 +26,12 @@ Return ONLY a JSON object with exactly these six keys (no markdown, no code fenc
   "about": "2-3 sentences about what this dish is and what makes it special. Mention the spice blend if relevant.",
   "why": "2-3 sentences on why someone will love this — texture, flavor payoff, weeknight simplicity, crowd-pleaser factor.",
   "steps": "Numbered step-by-step instructions. Be specific with temps, times, and technique. Keep it scannable.",
-  "considerations": "2-3 tips — substitutions, make-ahead notes, storage, or what to serve alongside.",
+  "tips": "REQUIRED. 3-5 bullet cooking tips (each line starting with •): technique, doneness cues, shortcuts, what to watch for.",
+  "considerations": "REQUIRED. 3-5 bullet considerations (each line starting with •): make-ahead, storage and reheating, substitutions, allergens or dietary swaps, scaling.",
+"instagram_caption": "REQUIRED. A ready-to-post Instagram caption in Kyle's voice: first person, opens with a point of view or an observation about the dish (never speed, never 'quick and easy'), 3-5 short lines, ends with a soft save-it prompt. At most one emoji, no em dashes, no hype words (obsessed, game changer, so good), NO hashtags inside the caption.",
+  "hashtags": "REQUIRED. Exactly 20 unique hashtags on one line, space separated, each starting with #. Always include #weeknightdinnerparty. Mix broad food tags, niche tags for this exact dish and main ingredient, the occasion or season, and cooking-method tags. No spaces inside a tag.",
   "nutrition": "Estimated nutritional info per serving in a concise format, e.g. Calories: 320 · Protein: 28g · Carbs: 12g · Fat: 18g · Fiber: 3g. Use reasonable estimates based on the ingredients.",
-  "keywords": "Comma-separated list of 8-12 SEO and search keywords relevant to this recipe, e.g. weeknight dinner, easy chicken thighs, spice blend recipe, quick sheet pan meal"
+  "keywords": "REQUIRED. Comma-separated list of 8-12 SEO and search keywords, the primary search phrase first, then related and long-tail phrases, e.g. weeknight dinner, easy chicken thighs, spice blend recipe, quick sheet pan meal"
 }`
 
   const message = await client.messages.create({
@@ -43,6 +46,6 @@ Return ONLY a JSON object with exactly these six keys (no markdown, no code fenc
     const parsed = JSON.parse(text)
     return NextResponse.json(parsed)
   } catch {
-    return NextResponse.json({ about: text, why: '', steps: '', considerations: '', nutrition: '', keywords: '' })
+    return NextResponse.json({ about: text, why: '', steps: '', tips: '', considerations: '', instagram_caption: '', hashtags: '', nutrition: '', keywords: '' })
   }
 }

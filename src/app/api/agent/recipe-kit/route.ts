@@ -8,7 +8,7 @@ export async function POST(req: NextRequest) {
     }, { status: 503 })
   }
 
-  const { recipe_name, ingredients, about, why, steps, considerations, nutrition, keywords } = await req.json()
+  const { recipe_name, ingredients, about, why, steps, tips, considerations, nutrition, keywords } = await req.json()
 
   if (!recipe_name?.trim()) {
     return NextResponse.json({ error: 'Recipe name is required.' }, { status: 400 })
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
       description,
       ingredients: ingredients.split('\n').filter(Boolean),
       instructions: steps.split('\n').filter(Boolean),
-      notes: considerations,
+      notes: [tips, considerations].filter(Boolean).join('\n\n'),
       nutrition,
       keywords,
     }),

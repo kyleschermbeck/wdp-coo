@@ -85,7 +85,13 @@ You MUST respond with a single valid JSON array — no markdown fences, no expla
     "why": "3-4 bullet points (one per line, starting with •). Key reasons this dish wins for this occasion.",
     "ingredients": "Full ingredient list, one per line with quantities.",
     "steps": "Numbered steps, one per line (1. ... \\n2. ...). Include quantities inline.",
-    "considerations": "1-2 make-ahead tips or hosting notes specific to this dish.",
+    "tips": "REQUIRED. 2-3 bullet cooking tips (each line starting with •): technique, doneness cues, shortcuts.",
+    "considerations": "REQUIRED. 2-3 bullet considerations (each line starting with •): make-ahead, storage and reheating, swaps, allergens, hosting notes.",
+"instagram_caption": "REQUIRED. A ready-to-post Instagram caption in Kyle's voice: first person, opens with a point of view or an observation about the dish (never speed, never 'quick and easy'), 3-5 short lines, ends with a soft save-it prompt. At most one emoji, no em dashes, no hype words (obsessed, game changer, so good), NO hashtags inside the caption.",
+    "hashtags": "REQUIRED. Exactly 20 unique hashtags on one line, space separated, each starting with #. Always include #weeknightdinnerparty. Mix broad food tags, niche tags for this exact dish and main ingredient, the occasion or season, and cooking-method tags. No spaces inside a tag.",
+    "keywords": "REQUIRED. 8-12 comma-separated SEO keywords, the primary search phrase first (what a home cook would type), then the blend name, main ingredient, method, occasion (holiday, party, game day) and 2-3 long-tail phrases.",
+    "seo_heading": "Keyword-forward H1 for the blog post, 50-60 characters, different from the title.",
+    "seo_excerpt": "Meta description, 140-160 characters, primary keyword included, ends with a soft promise.",
     "blend_used": "The exact WDP blend name used in this recipe.",
     "course_role": "The role of this dish in the menu (e.g. Appetizer, Main, Side, Dessert)."
   }
