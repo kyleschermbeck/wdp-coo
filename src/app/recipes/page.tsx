@@ -112,7 +112,7 @@ function RecipeLabPage() {
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [savedRecipes, setSavedRecipes] = useState<SavedRecipe[]>([])
-  const [selectedCard, setSelectedCard] = useState<number | null>(null)
+  const [selectedCard, setSelectedCard] = useState<number | null>(() => Number(searchParams.get('open')) || null)
   const [cardTab, setCardTab] = useState<'overview' | 'ingredients' | 'steps' | 'notes'>('overview')
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null)
   const [panelCollapsed, setPanelCollapsed] = useState(typeof window !== 'undefined' && window.innerWidth < 768)

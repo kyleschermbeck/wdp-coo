@@ -4,6 +4,8 @@ import { CsPage } from '@/components/cs/CsPage'
 import { CopyLine } from '@/components/cs/CopyLine'
 import { Av, Card, Empty, Pill } from '@/components/cs/ui'
 import { firstName } from '@/lib/csuite'
+import { recipesForTicket } from '@/lib/ticketRecipes'
+import { TicketRecipes } from '@/components/cs/TicketRecipes'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Ticket' }
@@ -13,13 +15,14 @@ export default async function TicketPage({ params }: { params: Promise<{ num: st
   const n = Number(num)
   return (
     <CsPage title={`Ticket A${n}`} actions={<Link className="btn" href="/work">All tickets</Link>}>
-      {s => {
+      {async s => {
         const a = s.actions.find(x => x.num === n)
         if (!a) return <Card><Empty>No ticket A{n} in the published plan.</Empty></Card>
         const e = (s.epics ?? []).find(x => x.num === a.epic)
         const docs = (s.documents ?? []).filter(d => d.tickets.includes(n))
         const decisions = (s.decisions ?? []).filter(d => new RegExp(`\\bA${n}\\b`).test(d.decision + ' ' + (d.why ?? '')))
         const done = a.steps.filter(x => x.done).length
+        const rec = await recipesForTicket(n, [a.title, a.needs ?? '', ...a.steps.map(x => x.label)].join(' '))
         return (
           <div className="cols">
             <div>
@@ -54,6 +57,7 @@ export default async function TicketPage({ params }: { params: Promise<{ num: st
               </Card>
             </div>
             <div>
+              <TicketRecipes ticket={n} attached={rec.attached} suggested={rec.suggested} />
               <Card title="Attached documents" aside={String(docs.length)}>
                 {docs.length ? docs.map(d => (
                   <Link className="docrow" key={d.id} href={`/library/${d.id}`}><div className="dt">{d.title}</div><div className="dm">{d.kind} &middot; {firstName(d.owner)}{d.version ? ` · ${d.version}` : ''}</div></Link>
