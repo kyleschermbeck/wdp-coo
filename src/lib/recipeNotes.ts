@@ -59,13 +59,15 @@ export function missingSections(notes: string | null | undefined, keywords: stri
  * text is never replaced (hashtags are replaced only when the existing set is short of 20). Once Tips and Considerations
  * are both in place the old combined "Tips & Considerations" block is dropped.
  */
-export function withSections(notes: string | null | undefined, add: { tips?: string; considerations?: string; instagram_caption?: string; hashtags?: string }): string {
+export function withSections(notes: string | null | undefined, add: { tips?: string; considerations?: string; instagram_caption?: string; hashtags?: string; seo_heading?: string; seo_excerpt?: string }): string {
   let secs = parseNotes(notes)
   const has = (h: string) => secs.some(x => x.header.toLowerCase() === h.toLowerCase())
   const put = (h: string, v: string | undefined) => { if ((v ?? '').trim() && !has(h)) secs.push({ header: h, body: v!.trim() }) }
   put('Tips', add.tips)
   put('Considerations', add.considerations)
   put('Instagram Caption', add.instagram_caption)
+  put('SEO Heading', add.seo_heading)
+  put('SEO Excerpt', add.seo_excerpt)
   const existing = secs.find(x => x.header.toLowerCase() === 'hashtags')
   if (existing && hashtagsIn(existing.body).length < HASHTAG_COUNT && hashtagsIn(add.hashtags).length >= HASHTAG_COUNT) existing.body = add.hashtags!.trim()
   else put('Hashtags', add.hashtags)
@@ -75,4 +77,28 @@ export function withSections(notes: string | null | undefined, add: { tips?: str
     return i === -1 ? 99 : i
   }
   return serializeNotes([...secs].sort((a, b) => rank(a.header) - rank(b.header)))
+}
+
+// Site SEO (Kyle, 2026-12-07): the keywords go on the recipe's page on the site together with its page title (the SEO Heading)
+// and meta description (the SEO Excerpt). On the site the keywords reach search engines through the RecipeKit tags
+// (the Recipe schema's "keywords"), so they are copied as a tag list. These checks say whether the set is ready to paste.
+
+export const keywordList = (keywords: string | null | undefined): string[] =>
+  [...new Set(String(keywords ?? '').split(/[,\n]/).map(k => k.trim()).filter(Boolean))]
+
+export interface SeoCheck { label: string; ok: boolean }
+
+export function seoChecks(f: { title: string | null | undefined; excerpt: string | null | undefined; keywords: string | null | undefined }): SeoCheck[] {
+  const kws = keywordList(f.keywords)
+  const title = String(f.title ?? '').trim()
+  const excerpt = String(f.excerpt ?? '').trim()
+  const main = (kws[0] ?? '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3)
+  const has = (text: string) => main.length > 0 && main.every(w => text.toLowerCase().includes(w))
+  return [
+    { label: 'Main keyword (the first one) is in the page title', ok: has(title) },
+    { label: 'Main keyword is in the meta description', ok: has(excerpt) },
+    { label: 'Page title is 50 to 60 characters', ok: title.length >= 50 && title.length <= 60 },
+    { label: 'Meta description is 140 to 160 characters', ok: excerpt.length >= 140 && excerpt.length <= 160 },
+    { label: '8 to 12 keywords', ok: kws.length >= 8 && kws.length <= 12 },
+  ]
 }

@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { FlaskConical, Wand2, RotateCcw, Save, ChevronDown, ChevronRight, ChevronLeft, CheckSquare, Square, Loader2, ChefHat, Clock, Leaf, Utensils, Sparkles, ArrowRight, X, Tag, UtensilsCrossed, Plus, Trash2 } from 'lucide-react'
 import { buildRecipeNotes, hashtagsIn, missingSections } from '@/lib/recipeNotes'
+import { SiteSeo } from '@/components/recipes/SiteSeo'
 
 const FONT = { fontFamily: "'Jost', system-ui, sans-serif" }
 
@@ -1450,6 +1451,11 @@ function RecipeLabPage() {
                               Still needed before this can be published: <b>{missingSections(r.notes, r.tagline).join(', ')}</b>. Add them here, except Keywords, which are on the Overview tab.
                             </div>
                           )}
+                          <SiteSeo
+                            title={noteSections.find(x => x.header === 'SEO Heading')?.body ?? ''}
+                            excerpt={noteSections.find(x => x.header === 'SEO Excerpt')?.body ?? ''}
+                            keywords={r.tagline ?? ''}
+                          />
                           {['Tips', 'Considerations', 'Tips & Considerations', 'Instagram Caption', 'Hashtags'].flatMap(h => noteSections.filter(s => s.header === h)).map((s, i) => (
                             <div key={i} className="rounded-xl p-4" style={{ background: 'var(--wdp-surface)', border: '1px solid var(--wdp-border)', boxShadow: 'var(--wdp-shadow)' }}>
                               <p className="text-[10px] font-bold text-ink/40 uppercase tracking-widest mb-2">{s.header}</p>

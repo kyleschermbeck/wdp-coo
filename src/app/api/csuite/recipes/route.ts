@@ -24,7 +24,7 @@ function secretOk(req: NextRequest): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-interface In { op?: string; agent?: string; recipes?: { id?: number; keywords?: string; tips?: string; considerations?: string; instagram_caption?: string; hashtags?: string }[] }
+interface In { op?: string; agent?: string; recipes?: { id?: number; keywords?: string; tips?: string; considerations?: string; instagram_caption?: string; hashtags?: string; seo_heading?: string; seo_excerpt?: string }[] }
 
 export async function POST(req: NextRequest) {
   if (!secretOk(req)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
       if (String(row.status) !== 'draft') { results.push({ id, result: 'skipped: not a draft' }); continue }
       const had = String(row.tagline ?? '').trim()
       const keywords = had ? had : String(r.keywords ?? '').trim()
-      const notes = withSections(String(row.notes ?? ''), { tips: r.tips, considerations: r.considerations, instagram_caption: r.instagram_caption, hashtags: r.hashtags })
+      const notes = withSections(String(row.notes ?? ''), { tips: r.tips, considerations: r.considerations, instagram_caption: r.instagram_caption, hashtags: r.hashtags, seo_heading: r.seo_heading, seo_excerpt: r.seo_excerpt })
       await db.execute({ sql: `UPDATE recipes SET tagline = ?, notes = ? WHERE id = ?`, args: [keywords || null, notes, id] })
       const still = missingSections(notes, keywords)
       results.push({ id, result: still.length ? `saved, still missing: ${still.join(', ')}` : 'saved, complete' })
