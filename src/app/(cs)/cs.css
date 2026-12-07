@@ -59,6 +59,16 @@ a.key:hover { background: var(--sel); }
 .item .s { font-size: 12.5px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; align-items: flex-start; }
 .item .s .tx { flex: 1; min-width: 0; }
 .item .s .av { margin-top: 1px; }
+.wi > summary { list-style: none; cursor: pointer; position: relative; padding-right: 22px; }
+.wi > summary::-webkit-details-marker { display: none; }
+.wi > summary::after { content: ''; position: absolute; right: 4px; top: 8px; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .12s; }
+.wi[open] > summary::after { transform: rotate(-135deg); top: 12px; }
+.wi > summary:hover .t > span:not(.key) { text-decoration: underline; }
+.wi-body { margin-top: 10px; padding: 10px 12px; background: var(--hover); border-radius: 8px; }
+.wi-needs { margin: 10px 0 0; font-size: 13px; line-height: 1.45; }
+.wi-body .label { margin-top: 12px; }
+.wi-step { display: flex; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; }
+.wi-step .tx { flex: 1; min-width: 0; }
 .acts { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .stack { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 10px 0; }
 

@@ -1,10 +1,10 @@
 import Link from 'next/link'
 import { CsPage } from '@/components/cs/CsPage'
 import { Tree } from '@/components/cs/Tree'
-import { CopyLine } from '@/components/cs/CopyLine'
 import { FollowUpsCard } from '@/components/crm/FollowUpsCard'
-import { Av, Card, Empty, Key, Pill } from '@/components/cs/ui'
-import { firstName, waitingItems, type CsPriority } from '@/lib/csuite'
+import { Av, Card, Empty, Key } from '@/components/cs/ui'
+import { WaitingApproval, WaitingTicket } from '@/components/cs/WaitingItem'
+import { dueItems, firstName, waitingItems, type CsPriority } from '@/lib/csuite'
 
 // Today: the first screen. What needs Kyle, the week's priorities, the work by epic, and what was just decided.
 export const dynamic = 'force-dynamic'
@@ -26,26 +26,25 @@ export default function TodayPage() {
       {s => {
         const waiting = waitingItems(s)
         const decided = (s.decisions ?? []).slice(0, 5)
+        const { today, items: due } = dueItems(s)
         return (
           <div className="cols">
             <div>
               <FollowUpsCard />
+              {due.length > 0 && (
+                <Card title="Due today" aside={String(due.length)}>
+                  {due.map(a => (
+                    <div className="item" key={a.id}>
+                      <div className="t"><Key href={`/work/${a.num}`}>A{a.num}</Key><Link href={`/work/${a.num}`}>{a.title}</Link>{a.due! < today && <span className="pill red">Overdue</span>}</div>
+                      <div className="s"><Av role={a.owner} /><span className="tx">{a.steps.find(x => !x.done)?.label ?? a.needs ?? 'Open the ticket for details'}</span></div>
+                    </div>
+                  ))}
+                </Card>
+              )}
               <Card title="Waiting on you" aside={String(waiting.length + s.approvals.length)}>
                 {waiting.length + s.approvals.length === 0 && <Empty>Nothing is waiting on you.</Empty>}
-                {s.approvals.map((a, i) => (
-                  <div className="item" key={'ap' + i}>
-                    <div className="t"><Pill status="waiting-on-you" /><span>{a.title}</span></div>
-                    {a.why && <div className="s"><span className="tx">{a.why}</span></div>}
-                    {a.recommended && <div className="s"><span className="tx"><b>Recommended:</b> {a.recommended}</span></div>}
-                  </div>
-                ))}
-                {waiting.map(a => (
-                  <div className="item" key={a.id}>
-                    <div className="t"><Key href={`/work/${a.num}`}>A{a.num}</Key><Link href={`/work/${a.num}`}>{a.title}</Link></div>
-                    <div className="s"><Av role={a.owner} /><span className="tx">{firstName(a.owner)} needs: {(a.needs ?? 'your decision').replace(/^Kyle:\s*/, '')}</span></div>
-                    <div className="acts"><CopyLine dark text={`Rosemary: approve A${a.num}`} label="Copy approve line" /><CopyLine text={`Rosemary: not now on A${a.num}`} label="Not now" /></div>
-                  </div>
-                ))}
+                {s.approvals.map((a, i) => <WaitingApproval key={'ap' + i} a={a} />)}
+                {waiting.map(a => <WaitingTicket key={a.id} a={a} epic={(s.epics ?? []).find(e => e.num === a.epic)} />)}
               </Card>
               <Card title="Work by epic" aside={<Link href="/work">Open all</Link>}>
                 <Tree epics={s.epics ?? []} actions={s.actions} controls={false} />

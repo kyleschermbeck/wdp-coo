@@ -1,4 +1,5 @@
 import { getDb } from '@/lib/db'
+import { etDay } from './dateRange'
 
 // The published C-Suite state, kept as ONE row in the COO database (table csuite_snapshots).
 // The app only reads it here. The only writer is the publish route, which needs its own secret.
@@ -11,6 +12,8 @@ export interface CsAttachment { id?: string; title: string; kind: string }
 export interface CsAction {
   num: number | null; epic?: number | null; attachments?: CsAttachment[]; id: string; title: string; kind: string; status: CsStatus
   owner: string; coOwners: string[]; needs: string | null; steps: CsStep[]
+  /** YYYY-MM-DD, set on tickets with a deadline (shows under Due today on the Today screen) */
+  due?: string | null
 }
 export interface CsPriority {
   id: string; title: string; lane: string; owner: string; why: string | null; nextStep: string | null; cap: string | null; action: CsAction | null
@@ -73,6 +76,12 @@ export const FIRST: Record<string, string> = { 'chief-of-staff': 'Rosemary', cso
 export const HUE: Record<string, string> = { 'chief-of-staff': '#D8D2C6', cso: '#9BAE9A', cmo: '#78B7C5', coo: '#A0C66D', cfo: '#F0D77A', cto: '#BDBDBD', 'customer-officer': '#F8AFA8', 'creative-director': '#C9FF3F' }
 export const firstName = (role: string | null | undefined) => (role ? FIRST[role] ?? FIRST[role.toLowerCase()] ?? role : '')
 export const waitingItems = (s: CsSnapshot) => s.actions.filter(a => a.status === 'waiting-on-you')
+/** Tickets due today (Eastern) or overdue, soonest first, with the day used. */
+export function dueItems(s: CsSnapshot): { today: string; items: CsAction[] } {
+  const today = etDay(Date.now())
+  const items = s.actions.filter(a => a.due && a.due <= today && a.status !== 'done').sort((x, y) => String(x.due).localeCompare(String(y.due)))
+  return { today, items }
+}
 export const waitingCount = (s: CsSnapshot) => waitingItems(s).length + s.approvals.length
 export function whenET(iso: string | null | undefined) {
   if (!iso) return ''

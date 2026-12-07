@@ -31,6 +31,7 @@ export default async function TicketPage({ params }: { params: Promise<{ num: st
                   <span className="small" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}><Av role={a.owner} />{firstName(a.owner)}</span>
                   {a.coOwners.length > 0 && <span className="small muted">with {a.coOwners.map(firstName).join(', ')}</span>}
                   <span className="small muted">{a.kind}</span>
+                  {a.due && <span className="pill red">Due {a.due}</span>}
                 </div>
                 {a.needs && <p style={{ margin: '12px 0 0' }}><b>Needs you:</b> {a.needs.replace(/^Kyle:\s*/, '')}</p>}
                 <div className="acts">
