@@ -64,6 +64,12 @@ type DraftAccount = Pick<Account, 'id' | 'stage' | 'draft_text' | 'draft_subject
  * edits if he likes, copies it, sends it himself (Faire, Gmail, Instagram) and taps "Sent it", which logs the exact text.
  * Nothing on this card sends anything. Remount with a key on draft_on + draft_text so edits reset when it changes.
  */
+const URL_RE = /https?:\/\/[^\s<>]*[^\s<>.,;:!?)'"]/g
+const urlsIn = (t: string) => [...new Set(t.match(URL_RE) ?? [])]
+const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+/** The message as HTML with every web address a real hyperlink, so pasting into Gmail keeps the links. */
+const toHtml = (t: string) => esc(t).replace(/https?:\/\/[^\s]*[^\s.,;:!?)'"&]/g, u => `<a href="${u}">${u}</a>`).replace(/\n/g, '<br>')
+
 export function SuggestedMessage({ a, onDone, compact }: { a: DraftAccount; onDone: (r?: unknown) => void; compact?: boolean }) {
   const [text, setText] = useState(a.draft_text ?? '')
   const [subject, setSubject] = useState(a.draft_subject ?? '')
@@ -80,8 +86,13 @@ export function SuggestedMessage({ a, onDone, compact }: { a: DraftAccount; onDo
     try { onDone(await act(a.id, body)) } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
   }
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000) }
-    catch { setErr('Could not copy. Select the text and copy it by hand.') }
+    try {
+      // Email keeps real hyperlinks when pasted. Faire messages, texts and DMs are plain text, where Faire links a pasted address itself.
+      if (channel === 'email' && typeof ClipboardItem !== 'undefined' && urlsIn(text).length) {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([toHtml(text)], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })])
+      } else await navigator.clipboard.writeText(text)
+      setCopied(true); setTimeout(() => setCopied(false), 2000)
+    } catch { setErr('Could not copy. Select the text and copy it by hand.') }
   }
   const sentNote = channel === 'email' && subject.trim() ? `Subject: ${subject.trim()}\n\n${text}` : text
   const sm = compact ? ' sm' : ''
@@ -100,6 +111,9 @@ export function SuggestedMessage({ a, onDone, compact }: { a: DraftAccount; onDo
         <div className="frm">
           {channel === 'email' && <label>Subject<input className="inp" value={subject} onChange={e => setSubject(e.target.value)} /></label>}
           <textarea className="inp" rows={compact ? 6 : 9} value={text} onChange={e => setText(e.target.value)} aria-label="Suggested message" />
+          {urlsIn(text).length > 0 && (
+            <p className="small muted draft-links">Links in this message: {urlsIn(text).map((u, i) => <span key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noopener noreferrer">{u.replace(/^https?:\/\/(www\.)?/, '')}</a></span>)}</p>
+          )}
         </div>
       )}
       <div className="acts">
