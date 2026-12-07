@@ -17,6 +17,7 @@ export function FollowUpsCard() {
     try { setD(await api<Out>('/api/crm/follow-ups')); setErr(null) } catch (e) { setErr((e as Error).message) }
   }, [])
   useEffect(() => { load() }, [load])
+  useEffect(() => { window.addEventListener('crm-changed', load); return () => window.removeEventListener('crm-changed', load) }, [load])
   return (
     <section className="card">
       <h3 className="card-h"><span>Follow up today</span><span className="card-a"><Link href="/crm">Open CRM</Link></span></h3>

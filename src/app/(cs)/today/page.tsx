@@ -3,6 +3,7 @@ import { CsPage } from '@/components/cs/CsPage'
 import { AddTaskButton } from '@/components/cs/AddTaskButton'
 import { Tree } from '@/components/cs/Tree'
 import { FollowUpsCard } from '@/components/crm/FollowUpsCard'
+import { GmailSync } from '@/components/crm/GmailSync'
 import { Av, Card, Empty, Key } from '@/components/cs/ui'
 import { WaitingApproval, WaitingTicket } from '@/components/cs/WaitingItem'
 import { dueItems, firstName, waitingItems, type CsPriority } from '@/lib/csuite'
@@ -31,6 +32,7 @@ export default function TodayPage() {
         return (
           <div className="cols">
             <div>
+              <GmailSync />
               <FollowUpsCard />
               {due.length > 0 && (
                 <Card title="Due today" aside={String(due.length)}>

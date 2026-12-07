@@ -275,3 +275,7 @@ button.box.tick::after { content: ''; position: absolute; inset: -9px; }
 button.box.tick:disabled { opacity: .6; cursor: default; }
 button.box.tick:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
 .cs-sheet-b.frm { margin-top: 0; padding-top: 12px; }
+
+/* editing a CRM log entry (Kyle, 2026-12-07) */
+.linkbtn { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; text-decoration: underline; font: inherit; }
+.linkbtn:hover { color: var(--fg); }

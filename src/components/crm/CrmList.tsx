@@ -48,6 +48,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
   }, [view, type, q])
 
   useEffect(() => { const t = setTimeout(load, q ? 250 : 0); return () => clearTimeout(t) }, [load, q])
+  useEffect(() => { window.addEventListener('crm-changed', load); return () => window.removeEventListener('crm-changed', load) }, [load])
 
   // Pulls new orders and customers from Shopify and subscribers from Klaviyo, then links orders to accounts.
   const refresh = async () => {

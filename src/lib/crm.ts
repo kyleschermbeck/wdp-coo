@@ -76,7 +76,7 @@ export function needsContact(a: Pick<Account, 'kind' | 'website' | 'instagram' |
   return a.kind === 'business' && !CONTACT_KEYS.some(k => String(a[k] ?? '').trim())
 }
 export interface Person { id: number; account_id: number; name: string; role: string | null; email: string | null; phone: string | null; instagram: string | null; source: string | null }
-export interface LogEntry { id: number; account_id: number; kind: LogKind; summary: string; occurred_on: string; by: string; created_at: string }
+export interface LogEntry { id: number; account_id: number; kind: LogKind; summary: string; occurred_on: string; by: string; created_at: string; edited_at?: string | null }
 
 let ready: Promise<void> | null = null
 
@@ -125,6 +125,7 @@ export function ensureCrm(db: Client): Promise<void> {
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_order_links_account ON crm_order_links (account_id)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_accounts_due ON crm_accounts (next_follow_up)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
+      try { await db.execute(`ALTER TABLE crm_log ADD COLUMN edited_at TEXT`) } catch { /* already exists */ }
       // Suggested message columns (added 2026-12-05; safe no-op once present).
       for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT']) {
         try { await db.execute(`ALTER TABLE crm_accounts ADD COLUMN ${col}`) } catch { /* already exists */ }
@@ -379,10 +380,11 @@ export async function updateDetails(db: Client, id: number, p: ProspectIn & { na
   await setFields(db, id, f)
 }
 
-export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'decline', 'log', 'add_person', 'remove_person', 'stage', 'draft', 'clear_draft'] as const
+export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'decline', 'log', 'edit_log', 'add_person', 'remove_person', 'stage', 'draft', 'clear_draft'] as const
 export type ActionName = typeof ACTIONS[number]
 export interface ActionIn {
   action?: string; on?: string; note?: string; reason?: string; how?: string; kind?: string; stage?: string; days?: number
+  log_id?: number
   person?: { name?: string; role?: string; email?: string; phone?: string; instagram?: string; source?: string }; person_id?: number
   /** For 'sent': true when Kyle sent the suggested message; note then holds the text he sent. For 'draft': the new text. */
   draft?: boolean; text?: string; subject?: string; channel?: string; why?: string
@@ -469,6 +471,17 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
       const kind = (LOG_KINDS as readonly string[]).includes(x.kind ?? '') ? x.kind as LogKind : 'note'
       if (!note) throw new CrmError('Write what happened')
       await addLog(db, id, kind, note, by, on)
+      break
+    }
+    case 'edit_log': {
+      // Kyle adds detail to an entry, such as the auto-logged "First message sent." Text and date only; the kind stays.
+      if (by !== 'kyle') throw new CrmError('Only Kyle can edit the log', 403)
+      const text = clean(x.note, 4000)
+      if (!text) throw new CrmError('Write what happened')
+      const row = (await db.execute({ sql: `SELECT id FROM crm_log WHERE id = ? AND account_id = ?`, args: [Number(x.log_id) || 0, id] })).rows[0]
+      if (!row) throw new CrmError('That log entry was not found', 404)
+      const day = x.on && isDay(x.on) ? x.on : null
+      await db.execute({ sql: `UPDATE crm_log SET summary = ?, occurred_on = COALESCE(?, occurred_on), edited_at = datetime('now') WHERE id = ?`, args: [text, day, Number(row.id)] })
       break
     }
     case 'add_person':
