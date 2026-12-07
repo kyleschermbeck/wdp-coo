@@ -2604,6 +2604,19 @@ export default function InventoryPage() {
   }, [])
   type PackQueueRow = { blend: string; jars: number; orderCount: number; orderNumbers: number[]; orderBreakdown: { orderNumber: number; qty: number; createdAt: string }[]; shopifyId: string; labeledJars: number; canFill: number; fillableNow: number; fullyFillable: boolean; limitingIngredient: string | null }
   const [packQueue, setPackQueue] = useState<{ rows: PackQueueRow[]; totalJars: number; openOrderCount: number; recommendations: PackQueueRow[]; catchups?: { order_number: number; title: string; qty: number; from_labeled: number; created_at: string }[] } | null>(null)
+
+  // The "counted at shipping" notice can be hidden (Kyle, 2026-12-07): hide the orders it shows now (it returns only for new ones),
+  // or turn it off. Saved in settings_kv under ship_notice_hidden.
+  const [shipHide, setShipHide] = useState<{ off: boolean; orders: number[] }>({ off: false, orders: [] })
+  useEffect(() => {
+    fetch('/api/settings').then(r => r.json()).then((st: Record<string, string>) => {
+      try { const v = JSON.parse(st.ship_notice_hidden ?? '{}'); setShipHide({ off: !!v.off, orders: Array.isArray(v.orders) ? v.orders.map(Number) : [] }) } catch { /* keep the default */ }
+    }).catch(() => {})
+  }, [])
+  const saveShipHide = (next: { off: boolean; orders: number[] }) => {
+    setShipHide(next)
+    fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ship_notice_hidden: JSON.stringify(next) }) }).catch(() => {})
+  }
   const [packConfirm, setPackConfirm] = useState<{ shopifyId: string; blend: string; qty: number; assignments: { orderNumber: number; needed: number; assign: number; alreadyAssigned: number }[] } | null>(null)
   const [packLoading, setPackLoading] = useState(false)
   const [packedQtys, setPackedQtys] = useState<Record<string, string>>({})
@@ -3222,8 +3235,14 @@ export default function InventoryPage() {
               </div>
 
               {/* Shipped without a pack log: counted as packed at shipping (src/lib/shipCatchup.ts) */}
-              {packQueue.catchups && packQueue.catchups.length > 0 && (() => {
-                const cs = packQueue.catchups
+              {packQueue.catchups && packQueue.catchups.length > 0 && shipHide.off && (
+                <p style={{ fontSize: 11, color: '#747474', margin: '0 0 12px', ...FONT }}>
+                  The &ldquo;counted at shipping&rdquo; notice is hidden. <button type="button" onClick={() => saveShipHide({ ...shipHide, off: false })} style={{ background: 'none', border: 0, padding: 0, color: '#747474', textDecoration: 'underline', cursor: 'pointer', fontSize: 11, ...FONT }}>Show it again</button>
+                </p>
+              )}
+              {packQueue.catchups && packQueue.catchups.length > 0 && !shipHide.off && (() => {
+                const cs = packQueue.catchups.filter(c => !shipHide.orders.includes(c.order_number))
+                if (cs.length === 0) return null
                 const total = cs.reduce((n, c) => n + c.qty, 0)
                 const byOrder: Record<number, string[]> = {}
                 for (const c of cs) (byOrder[c.order_number] ??= []).push(`${c.qty} ${c.title}`)
@@ -3240,6 +3259,10 @@ export default function InventoryPage() {
                         <span style={{ fontWeight: 600 }}><OrderName n={n} /></span> {parts.join(', ')}
                       </p>
                     ))}
+                    <div style={{ display: 'flex', gap: 14, marginTop: 8 }}>
+                      <button type="button" onClick={() => saveShipHide({ ...shipHide, orders: [...new Set([...shipHide.orders, ...cs.map(c => c.order_number)])] })} style={{ background: 'none', border: 0, padding: 0, color: '#6B5A10', textDecoration: 'underline', cursor: 'pointer', fontSize: 11, ...FONT }}>Hide these</button>
+                      <button type="button" onClick={() => saveShipHide({ ...shipHide, off: true })} style={{ background: 'none', border: 0, padding: 0, color: '#6B5A10', textDecoration: 'underline', cursor: 'pointer', fontSize: 11, ...FONT }}>Don&apos;t show this notice</button>
+                    </div>
                   </div>
                 )
               })()}
