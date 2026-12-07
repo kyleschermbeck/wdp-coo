@@ -13,7 +13,7 @@ export async function CsPage({ title, sub, actions, children }: {
     <div className="cs-page">
       <PageHead title={title} sub={sub} actions={<>{actions}<AskRosemary /></>} />
       <div className={`ro${stale ? ' stale' : ''}`}>
-        <b>Read only.</b> Changes go through Rosemary.
+        <b>Read only.</b> You can add tasks and tick sub-tasks. Other changes go through Rosemary.
         {r.state === 'ok' && <span className="ro-t">{stale ? 'Not updated for over a day. ' : 'Updated '}{whenET(r.publishedAt)}</span>}
       </div>
       <div className="cs-body">

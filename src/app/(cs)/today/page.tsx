@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { CsPage } from '@/components/cs/CsPage'
+import { AddTaskButton } from '@/components/cs/AddTaskButton'
 import { Tree } from '@/components/cs/Tree'
 import { FollowUpsCard } from '@/components/crm/FollowUpsCard'
 import { Av, Card, Empty, Key } from '@/components/cs/ui'
@@ -22,7 +23,7 @@ function Priority({ p, i }: { p: CsPriority; i?: number }) {
 
 export default function TodayPage() {
   return (
-    <CsPage title="Today" sub="What needs you, this week's priorities, and the work by epic.">
+    <CsPage title="Today" sub="What needs you, this week's priorities, and the work by epic." actions={<AddTaskButton />}>
       {s => {
         const waiting = waitingItems(s)
         const decided = (s.decisions ?? []).slice(0, 5)

@@ -1,5 +1,6 @@
 import { getDb } from '@/lib/db'
 import { etDay } from './dateRange'
+import { applyOverlay } from './csTasks'
 
 // The published C-Suite state, kept as ONE row in the COO database (table csuite_snapshots).
 // The app only reads it here. The only writer is the publish route, which needs its own secret.
@@ -14,6 +15,8 @@ export interface CsAction {
   owner: string; coOwners: string[]; needs: string | null; steps: CsStep[]
   /** YYYY-MM-DD, set on tickets with a deadline (shows under Due today on the Today screen) */
   due?: string | null
+  /** added in the app and not yet filed into the plan file by Rosemary's next publish */
+  pending?: boolean
 }
 export interface CsPriority {
   id: string; title: string; lane: string; owner: string; why: string | null; nextStep: string | null; cap: string | null; action: CsAction | null
@@ -34,6 +37,8 @@ export interface CsActivity { ts: string; event: string; actor: string | null; t
 export interface CsSiteChange { id: string; title: string; status: string; action: string | null; doc: string | null; files: string[]; notes: string | null }
 export interface CsSnapshot {
   version: number; generatedAt: string; week: string | null; northStar: string | null
+  /** the next free ticket number in the plan file; the app numbers new tasks from here */
+  nextNum?: number
   names: Record<string, string>; hues: Record<string, string>
   priorities: CsPriority[]; timeboxed: CsPriority[]; parkingLot: { idea: string; lane: string | null }[]
   approvals: CsApproval[]
@@ -57,7 +62,8 @@ export type CsResult =
 export const SNAPSHOT_TABLE_SQL =
   'CREATE TABLE IF NOT EXISTS csuite_snapshots (key TEXT PRIMARY KEY, json TEXT NOT NULL, published_at TEXT NOT NULL)'
 
-export async function getCsuiteSnapshot(): Promise<CsResult> {
+/** The published snapshot exactly as stored, without Kyle's app-side tasks and ticks laid over it. */
+export async function getRawSnapshot(): Promise<CsResult> {
   try {
     const db = await getDb()
     const res = await db.execute({ sql: "SELECT json, published_at FROM csuite_snapshots WHERE key = 'today'", args: [] })
@@ -69,6 +75,13 @@ export async function getCsuiteSnapshot(): Promise<CsResult> {
     if (String((e as Error)?.message ?? e).includes('no such table')) return { state: 'empty' }
     return { state: 'error' }
   }
+}
+
+/** What every screen reads: the published snapshot with Kyle's app-side tasks and sub-task ticks laid over it. */
+export async function getCsuiteSnapshot(): Promise<CsResult> {
+  const r = await getRawSnapshot()
+  if (r.state !== 'ok') return r
+  try { return { ...r, snapshot: await applyOverlay(r.snapshot) } } catch { return r }
 }
 
 // ── small helpers shared by the C-Suite screens ─────────────────────────────

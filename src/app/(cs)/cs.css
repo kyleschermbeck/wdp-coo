@@ -267,3 +267,11 @@ a.acard:hover { border-color: var(--line2); box-shadow: 0 1px 4px rgba(28, 26, 2
   .funnel .fo { flex-direction: column; align-items: stretch; }
   .funnel .fo select { max-width: none; }
 }
+
+/* ticking sub-tasks and adding tasks (Kyle, 2026-12-07) */
+button.box.tick { background: #fff; padding: 0; cursor: pointer; position: relative; font: inherit; }
+button.box.tick.on { background: var(--thyme); border-color: var(--thyme); }
+button.box.tick::after { content: ''; position: absolute; inset: -9px; }
+button.box.tick:disabled { opacity: .6; cursor: default; }
+button.box.tick:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+.cs-sheet-b.frm { margin-top: 0; padding-top: 12px; }

@@ -2,9 +2,10 @@
 
 import Link from 'next/link'
 import { useState } from 'react'
-import { ChevronRight, Check } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import type { CsAction, CsEpic } from '@/lib/csuite'
 import { Av, Pill } from './ui'
+import { StepBox } from './StepBox'
 
 type Filter = 'open' | 'wait' | 'done' | 'all'
 const FILTERS: [Filter, string][] = [['open', 'Open'], ['wait', 'Waiting on you'], ['done', 'Done'], ['all', 'All']]
@@ -75,7 +76,7 @@ export function Tree({ epics, actions, controls = true, openEpics = [] }: { epic
                       </div>
                       {tOpen && a.steps.map((s, i) => (
                         <div key={i} className="tr s">
-                          <span className={`box${s.done ? ' on' : ''}`}>{s.done && <Check size={11} strokeWidth={3} />}</span>
+                          <StepBox ticket={n} index={i} done={s.done} />
                           <span className="key">{a.num}.{i + 1}</span>
                           <span className={`tt${s.done ? ' strike' : ''}`}>{s.label}</span>
                           <span className="meta"><Av role={s.owner} /></span>

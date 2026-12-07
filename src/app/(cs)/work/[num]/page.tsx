@@ -1,11 +1,11 @@
 import Link from 'next/link'
-import { Check } from 'lucide-react'
 import { CsPage } from '@/components/cs/CsPage'
 import { CopyLine } from '@/components/cs/CopyLine'
 import { Av, Card, Empty, Pill } from '@/components/cs/ui'
 import { firstName } from '@/lib/csuite'
 import { recipesForTicket } from '@/lib/ticketRecipes'
 import { TicketRecipes } from '@/components/cs/TicketRecipes'
+import { StepBox } from '@/components/cs/StepBox'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Ticket' }
@@ -36,6 +36,7 @@ export default async function TicketPage({ params }: { params: Promise<{ num: st
                   <span className="small muted">{a.kind}</span>
                   {a.due && <span className="pill red">Due {a.due}</span>}
                 </div>
+                {a.pending && <p className="small muted" style={{ margin: '10px 0 0' }}>Added in the app. Rosemary files it into the plan at the next publish.</p>}
                 {a.needs && <p style={{ margin: '12px 0 0' }}><b>Needs you:</b> {a.needs.replace(/^Kyle:\s*/, '')}</p>}
                 <div className="acts">
                   {a.status === 'waiting-on-you' && <CopyLine dark text={`Rosemary: approve A${n}`} label="Copy approve line" />}
@@ -47,7 +48,7 @@ export default async function TicketPage({ params }: { params: Promise<{ num: st
                 <div className="tree" style={{ border: 0 }}>
                   {a.steps.map((x, i) => (
                     <div className="tr s" key={i} style={{ paddingLeft: 0 }}>
-                      <span className={`box${x.done ? ' on' : ''}`}>{x.done && <Check size={11} strokeWidth={3} />}</span>
+                      <StepBox ticket={n} index={i} done={x.done} />
                       <span className="key">{n}.{i + 1}</span>
                       <span className={`tt${x.done ? ' strike' : ''}`}>{x.label}</span>
                       <span className="meta"><Av role={x.owner} /></span>

@@ -1,6 +1,6 @@
 import Link from 'next/link'
-import { Check } from 'lucide-react'
 import { CopyLine } from '@/components/cs/CopyLine'
+import { StepBox } from '@/components/cs/StepBox'
 import { Av, Key, Pill } from '@/components/cs/ui'
 import { firstName, type CsAction, type CsApproval, type CsEpic } from '@/lib/csuite'
 
@@ -30,7 +30,7 @@ export function WaitingTicket({ a, epic }: { a: CsAction; epic?: CsEpic }) {
             <div className="label">Sub-tasks &middot; {done} of {a.steps.length}</div>
             {a.steps.map((x, i) => (
               <div className="wi-step" key={i}>
-                <span className={`box${x.done ? ' on' : ''}`}>{x.done && <Check size={11} strokeWidth={3} />}</span>
+                <StepBox ticket={a.num!} index={i} done={x.done} />
                 <span className={`tx${x.done ? ' strike' : ''}`}>{x.label}</span>
                 <Av role={x.owner} />
               </div>
