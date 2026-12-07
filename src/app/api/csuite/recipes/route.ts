@@ -11,7 +11,8 @@ export const dynamic = 'force-dynamic'
 // - list drafts with the required parts each one still lacks;
 // - fill in the missing Keywords, Tips, Considerations, Instagram Caption and 20 Hashtags on DRAFT recipes only.
 // - replace (Kyle, 2026-12-07, for text he has approved): overwrite ONLY the SEO Heading, the SEO Excerpt and the main (first) keyword
-//   of DRAFT recipes. It returns what each field said before, so a change can be undone.
+//   of DRAFT recipes. It returns what each field said before, so a change can be undone. A PUBLISHED recipe is changed only when
+//   that item says allow_published: true, which the script sends only with --include-published (Kyle, 2026-12-07, for text he approved).
 // It never touches a published recipe, never replaces other text, never changes status, and cannot delete.
 
 const AGENTS = new Set(['chief-of-staff', 'cso', 'cmo', 'coo', 'cfo', 'cto', 'customer-officer', 'creative-director'])
@@ -26,7 +27,7 @@ function secretOk(req: NextRequest): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-interface In { op?: string; agent?: string; recipes?: { keywords_first?: string; id?: number; keywords?: string; tips?: string; considerations?: string; instagram_caption?: string; hashtags?: string; seo_heading?: string; seo_excerpt?: string }[] }
+interface In { op?: string; agent?: string; recipes?: { keywords_first?: string; allow_published?: boolean; id?: number; keywords?: string; tips?: string; considerations?: string; instagram_caption?: string; hashtags?: string; seo_heading?: string; seo_excerpt?: string }[] }
 
 export async function POST(req: NextRequest) {
   if (!secretOk(req)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -71,7 +72,7 @@ export async function POST(req: NextRequest) {
       if (!Number.isInteger(id)) { results.push({ id, result: 'skipped: bad id' }); continue }
       const row = (await db.execute({ sql: `SELECT status, tagline, notes FROM recipes WHERE id = ?`, args: [id] })).rows[0]
       if (!row) { results.push({ id, result: 'skipped: not found' }); continue }
-      if (String(row.status) !== 'draft') { results.push({ id, result: 'skipped: not a draft' }); continue }
+      if (String(row.status) !== 'draft' && r.allow_published !== true) { results.push({ id, result: 'skipped: published (needs allow_published)' }); continue }
       const lead = String(r.keywords_first ?? '').trim()
       if (!lead && !String(r.seo_heading ?? '').trim() && !String(r.seo_excerpt ?? '').trim()) { results.push({ id, result: 'skipped: nothing to change' }); continue }
       const was = { seo_heading: sectionBody(String(row.notes ?? ''), 'SEO Heading'), seo_excerpt: sectionBody(String(row.notes ?? ''), 'SEO Excerpt'), keywords: String(row.tagline ?? '') }
