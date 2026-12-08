@@ -12,8 +12,8 @@ const FILTERS: [Filter, string][] = [['open', 'Open'], ['wait', 'Waiting on you'
 const keep = (f: Filter, a: CsAction) => (f === 'open' ? a.status !== 'done' : f === 'wait' ? a.status === 'waiting-on-you' : f === 'done' ? a.status === 'done' : true)
 
 // Epic > Ticket > Sub-task, like Jira. Click a row to open or close it. Click a ticket title for its page.
-export function Tree({ epics, actions, controls = true, openEpics = [] }: { epics: CsEpic[]; actions: CsAction[]; controls?: boolean; openEpics?: number[] }) {
-  const [filter, setFilter] = useState<Filter>('open')
+export function Tree({ epics, actions, controls = true, openEpics = [], initialFilter }: { epics: CsEpic[]; actions: CsAction[]; controls?: boolean; openEpics?: number[]; initialFilter?: Filter }) {
+  const [filter, setFilter] = useState<Filter>(initialFilter ?? 'open')
   const [openE, setOpenE] = useState<Set<number>>(new Set(openEpics))
   const [openT, setOpenT] = useState<Set<number>>(new Set())
   const flip = (set: Set<number>, n: number, put: (s: Set<number>) => void) => { const s = new Set(set); if (s.has(n)) s.delete(n); else s.add(n); put(s) }

@@ -44,7 +44,7 @@ export default function TodayPage() {
                   ))}
                 </Card>
               )}
-              <Card title="Waiting on you" aside={String(waiting.length + s.approvals.length)}>
+              <Card title="Waiting on you" aside={waiting.length ? <Link href="/work?filter=wait">{waiting.length} {waiting.length === 1 ? 'ticket' : 'tickets'} &middot; Open in tickets</Link> : String(waiting.length + s.approvals.length)}>
                 {waiting.length + s.approvals.length === 0 && <Empty>Nothing is waiting on you.</Empty>}
                 {s.approvals.map((a, i) => <WaitingApproval key={'ap' + i} a={a} />)}
                 {waiting.map(a => <WaitingTicket key={a.id} a={a} epic={(s.epics ?? []).find(e => e.num === a.epic)} />)}

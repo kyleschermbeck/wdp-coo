@@ -5,7 +5,8 @@ import { Av, Key, Pill } from '@/components/cs/ui'
 import { firstName, type CsAction, type CsApproval, type CsEpic } from '@/lib/csuite'
 
 // Today's "Waiting on you" rows (Kyle, 2026-12-07): tap a row to open its details in place, with a link to the full ticket.
-// Native <details>, so it works with no script and the whole row is the tap target.
+// Native <details>, so it works with no script and the whole row is the tap target. The A number and the title are links
+// straight to the ticket page (Kyle, 2026-12-08); tapping anywhere else on the row still opens it in place.
 
 export function WaitingTicket({ a, epic }: { a: CsAction; epic?: CsEpic }) {
   const done = a.steps.filter(x => x.done).length
@@ -13,7 +14,7 @@ export function WaitingTicket({ a, epic }: { a: CsAction; epic?: CsEpic }) {
   return (
     <details className="item wi">
       <summary>
-        <div className="t"><Key>A{a.num}</Key><span>{a.title}</span></div>
+        <div className="t"><Key href={`/work/${a.num}`}>A{a.num}</Key><Link href={`/work/${a.num}`} className="tlink">{a.title}</Link></div>
         <div className="s"><Av role={a.owner} /><span className="tx">{firstName(a.owner)} needs: {needs}</span></div>
       </summary>
       <div className="wi-body">
