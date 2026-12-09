@@ -1,6 +1,6 @@
 import {
   Sun, TrendingUp, Megaphone, Package, FlaskConical, DollarSign,
-  ListTree, BookOpen, Scale, UserRound, Globe, Activity, MessageCircle, Mail, Settings,
+  ListTree, BookOpen, Scale, UserRound, Globe, Activity, MessageCircle, Mail, Settings, Compass,
   type LucideIcon,
 } from 'lucide-react'
 
@@ -14,6 +14,7 @@ export const NAV: NavGroup[] = [
   { title: null, items: [{ label: 'Today', href: '/today', icon: Sun, badge: 'waiting' }] },
   { title: 'Grow', items: [
     { label: 'CRM', href: '/crm', icon: TrendingUp },
+    { label: 'Landscape', href: '/landscape', icon: Compass },
     { label: 'Marketing', href: '/marketing', icon: Megaphone },
   ] },
   { title: 'Operate', items: [

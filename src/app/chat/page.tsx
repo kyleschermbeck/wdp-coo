@@ -51,7 +51,7 @@ const NAV = [
   { icon: Package,         label: 'Inventory',   href: '/inventory' },
   { icon: FileText,        label: 'Docs',        href: '/docs' },
   { icon: Megaphone,       label: 'Marketing',   href: '/marketing' },
-  { icon: Trophy,          label: 'Competitive', href: '/competitive' },
+  { icon: Trophy,          label: 'Landscape', href: '/landscape' },
   { icon: Users,           label: 'Contacts',    href: '/contacts' },
 ]
 
