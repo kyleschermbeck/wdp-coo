@@ -6,16 +6,17 @@ import { Av, Pill } from '@/components/cs/ui'
 import { firstName, type CsAction, type CsApproval, type CsEpic } from '@/lib/csuite'
 
 // Today's "Waiting on you" rows. Tickets open in a sidebar (Kyle, 2026-12-09) so Today stays on screen; the sidebar has the
-// full details and a link to the full ticket. Approvals still open in place.
+// full details and a link to the full ticket. Approvals from the approvals queue open there too.
 
-export function WaitingTickets({ tickets, epics }: { tickets: CsAction[]; epics: CsEpic[] }) {
+export function WaitingAll({ approvals, tickets, epics }: { approvals: CsApproval[]; tickets: CsAction[]; epics: CsEpic[] }) {
   return (
-    <TicketSidebar items={tickets.map(a => {
+    <TicketSidebar items={[...approvals.map(approvalPane), ...tickets.map(a => {
       const epic = epics.find(e => e.num === a.epic)
       const done = a.steps.filter(x => x.done).length
       const needs = (a.needs ?? 'your decision').replace(/^Kyle:\s*/, '')
       return {
-        num: a.num!,
+        id: `a${a.num}`,
+        tag: `A${a.num}`,
         title: a.title,
         row: (
           <>
@@ -59,23 +60,29 @@ export function WaitingTickets({ tickets, epics }: { tickets: CsAction[]; epics:
           </div>
         ),
       }
-    })} />
+    })]} />
   )
 }
 
-export function WaitingApproval({ a }: { a: CsApproval }) {
-  return (
-    <details className="item wi">
-      <summary>
-        <div className="t"><Pill status="waiting-on-you" /><span>{a.title}</span></div>
+function approvalPane(a: CsApproval, i: number) {
+  return {
+    id: `ap${i}`,
+    title: a.title,
+    row: (
+      <>
+        <div className="t"><Pill status="waiting-on-you" /><span className="tlink">{a.title}</span></div>
         {a.why && <div className="s"><span className="tx">{a.why}</span></div>}
-      </summary>
-      <div className="wi-body">
-        {a.recommended && <p className="wi-needs" style={{ marginTop: 0 }}><b>Recommended:</b> {a.recommended}</p>}
+      </>
+    ),
+    detail: (
+      <div className="tk-body">
+        <div className="acts" style={{ marginTop: 0, alignItems: 'center' }}><Pill status="waiting-on-you" /></div>
+        {a.why && <p className="wi-needs"><b>Why now:</b> {a.why}</p>}
+        {a.recommended && <p className="wi-needs"><b>Recommended:</b> {a.recommended}</p>}
         {a.weighedIn && <p className="wi-needs"><b>Weighed in:</b> {a.weighedIn}</p>}
         {a.disagreement && <p className="wi-needs"><b>Disagreement:</b> {a.disagreement}</p>}
         {a.section && <p className="small muted" style={{ margin: '8px 0 0' }}>In the approvals queue under &ldquo;{a.section}&rdquo;.</p>}
       </div>
-    </details>
-  )
+    ),
+  }
 }
