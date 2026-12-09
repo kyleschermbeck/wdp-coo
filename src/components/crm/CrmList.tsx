@@ -14,11 +14,11 @@ import { Due, StagePill, api, fmtDay, typeLabel } from './shared'
 type Tab = View | 'subscribers' | 'funnel'
 const VIEW_TABS: { key: Tab; label: string }[] = [
   { key: 'funnel', label: 'Funnel' }, { key: 'working', label: 'Working' }, { key: 'prospects', label: 'Prospects' }, { key: 'research', label: 'Needs research' },
-  { key: 'customers', label: 'Customers' }, { key: 'subscribers', label: 'Subscribers' },
+  { key: 'customers', label: 'Customers' }, { key: 'faire', label: 'Faire customers' }, { key: 'subscribers', label: 'Subscribers' },
   { key: 'not_now', label: 'Not now and lost' }, { key: 'declined', label: 'Declined' },
 ]
 
-interface ListOut { view: View; accounts: AccountRow[]; counts: { byStage: Record<Stage, number>; research: number }; customers: { count: number; repeat: number; spent: number } }
+interface ListOut { view: View; accounts: AccountRow[]; counts: { byStage: Record<Stage, number>; research: number; faire: number }; customers: { count: number; repeat: number; spent: number } }
 interface Sub { klaviyo_id: string; email: string; first_name: string | null; last_name: string | null; subscribed_at: string | null; lists: string | null }
 const usd = (n: number | null | undefined) => (n ?? 0).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
 
@@ -83,7 +83,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
         <div className="chips">
           {VIEW_TABS.map(v => (
             <button key={v.key} className={`chip${view === v.key ? ' on' : ''}`} onClick={() => setView(v.key)}>
-              {v.label}{v.key === 'research' && data?.counts.research ? ` (${data.counts.research})` : ''}
+              {v.label}{v.key === 'research' && data?.counts.research ? ` (${data.counts.research})` : ''}{v.key === 'faire' && data ? ` (${data.counts.faire})` : ''}
             </button>
           ))}
         </div>
@@ -125,13 +125,14 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
       ) : (
         <>
           {!data ? <p className="empty">Loading…</p> : data.accounts.length === 0 ? (
-            <p className="empty">{view === 'research' ? 'Nothing waiting on research.' : view === 'declined' ? 'Nothing declined.' : view === 'customers' ? 'No orders linked yet. Press Refresh to pull orders from Shopify.' : 'No accounts here yet.'}</p>
+            <p className="empty">{view === 'research' ? 'Nothing waiting on research.' : view === 'declined' ? 'Nothing declined.' : view === 'customers' ? 'No orders linked yet. Press Refresh to pull orders from Shopify.' : view === 'faire' ? 'No Faire orders linked yet. Press Refresh to pull orders from Shopify.' : 'No accounts here yet.'}</p>
           ) : <div className="acards">{data.accounts.map(a => (
             // The whole card opens the account (Kyle, 2026-12-05: cards, three across, to save room).
             <Link className="acard" href={`/crm/${a.id}`} key={a.id}>
               <div className="t">
                 <span className="nm">{a.name}</span>
                 <StagePill stage={a.stage} />
+                {a.faire_customer ? <span className="pill prog">Ordered on Faire</span> : null}
                 {a.needs_research ? <span className="pill wait">Needs research</span> : null}
                 {a.draft_text || a.ig_text ? <span className="pill prog">{a.draft_text && a.ig_text ? 'Messages ready' : 'Message ready'}</span> : null}
                 {a.stage !== 'declined' && needsContact(a) ? <span className="pill todo">Needs contact info</span> : null}

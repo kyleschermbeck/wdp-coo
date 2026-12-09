@@ -73,7 +73,7 @@ export interface Account {
   ig_by: string | null
   ig_on: string | null
 }
-export type AccountRow = Account & { orders_count: number | null; total_spent: number | null; last_order_on: string | null }
+export type AccountRow = Account & { orders_count: number | null; total_spent: number | null; last_order_on: string | null; faire_customer: number }
 
 const CONTACT_KEYS = ['website', 'instagram', 'email', 'phone'] as const
 /** A business with no website, Instagram, email or phone on file. Kyle (2026-12-05) wants these tagged so he can add what he has by hand. */
@@ -177,8 +177,12 @@ export function followUpAfterSent(a: Pick<Account, 'contacted_on' | 'follow_up_s
 
 // ─── Reading ─────────────────────────────────────────────────────────────────
 
-export const VIEWS = ['working', 'prospects', 'research', 'customers', 'not_now', 'declined', 'all'] as const
+export const VIEWS = ['working', 'prospects', 'research', 'customers', 'faire', 'not_now', 'declined', 'all'] as const
 export type View = typeof VIEWS[number]
+
+// A Faire customer has placed at least one order through Faire (stage first_order or repeat) and is either a Faire retailer
+// or has a Faire order in its log. Type alone is not enough: a prospect with a Faire shop has not ordered yet (Kyle, 2026-12-09).
+const FAIRE_CUSTOMER = `stage IN ('first_order','repeat') AND (type = 'faire_retailer' OR id IN (SELECT account_id FROM crm_log WHERE kind = 'order' AND summary LIKE '%· Faire%'))`
 
 const VIEW_SQL: Record<View, string> = {
   // Working is the outreach list: individual site buyers live under Customers, not here.
@@ -186,6 +190,7 @@ const VIEW_SQL: Record<View, string> = {
   prospects: `stage = 'prospect'`,
   research: `needs_research = 1 AND stage NOT IN ('declined','lost')`,
   customers: `stage IN ('first_order','repeat')`,
+  faire: FAIRE_CUSTOMER,
   not_now: `stage IN ('not_now','lost')`,
   declined: `stage = 'declined'`,
   all: `1 = 1`,
@@ -209,7 +214,7 @@ export async function listAccounts(db: Client, opts: { view?: string; type?: str
     ? `last_order_on DESC, name COLLATE NOCASE`
     : `CASE WHEN next_follow_up IS NULL THEN 1 ELSE 0 END, next_follow_up, needs_research DESC, name COLLATE NOCASE`
   const rows = rowsOf<AccountRow>(await db.execute({
-    sql: `SELECT a.*, s.orders_count, s.total_spent, s.last_order_at, substr(s.last_order_at, 1, 10) AS last_order_on FROM crm_accounts a
+    sql: `SELECT a.*, s.orders_count, s.total_spent, s.last_order_at, substr(s.last_order_at, 1, 10) AS last_order_on, CASE WHEN ${FAIRE_CUSTOMER} THEN 1 ELSE 0 END AS faire_customer FROM crm_accounts a
           LEFT JOIN (SELECT l.account_id, COUNT(*) AS orders_count, ROUND(SUM(COALESCE(o.current_total_price, o.total_price)), 2) AS total_spent, MAX(o.created_at) AS last_order_at
                      FROM crm_order_links l JOIN shopify_orders o ON o.shopify_id = l.shopify_id
                      WHERE lower(COALESCE(o.financial_status, '')) NOT IN ('voided', 'refunded') GROUP BY l.account_id) s ON s.account_id = a.id
@@ -227,7 +232,8 @@ export async function listAccounts(db: Client, opts: { view?: string; type?: str
            (SELECT ROUND(SUM(COALESCE(o.current_total_price, o.total_price)), 2) FROM crm_order_links l JOIN shopify_orders o ON o.shopify_id = l.shopify_id
             WHERE lower(COALESCE(o.financial_status, '')) NOT IN ('voided', 'refunded')) AS spent
     FROM crm_accounts WHERE stage IN ('first_order', 'repeat')`))[0]
-  return { view, accounts: rows, counts: { byStage, research }, customers: { count: Number(money?.customers ?? 0), repeat: Number(money?.repeat ?? 0), spent: Number(money?.spent ?? 0) } }
+  const faire = Number(rowsOf<{ n: number }>(await db.execute(`SELECT COUNT(*) AS n FROM crm_accounts WHERE ${FAIRE_CUSTOMER}`))[0]?.n ?? 0)
+  return { view, accounts: rows, counts: { byStage, research, faire }, customers: { count: Number(money?.customers ?? 0), repeat: Number(money?.repeat ?? 0), spent: Number(money?.spent ?? 0) } }
 }
 
 export async function getAccount(db: Client, id: number) {
