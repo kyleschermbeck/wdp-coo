@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 import { getDb } from '@/lib/db'
 import { accountOrders, syncOrdersSafely } from '@/lib/crmOrders'
-import { CrmError, STAGES, addLog, changeStage, completeResearch, dueFollowUps, getAccount, listAccounts, setDraft, upsertProspect, type DraftIn, type ProspectIn, type Stage } from '@/lib/crm'
+import { CrmError, STAGES, addLog, changeStage, completeResearch, dueFollowUps, getAccount, listAccounts, listFeedback, setDraft, upsertProspect, type DraftIn, type ProspectIn, type Stage } from '@/lib/crm'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
         const r = await getAccount(db, Number(x.id))
         return r ? NextResponse.json({ ...r, ...(await accountOrders(db, Number(x.id))) }) : NextResponse.json({ error: 'Not found' }, { status: 404 })
       }
+      case 'feedback': return NextResponse.json({ feedback: await listFeedback(db) })
       case 'due': await syncOrdersSafely(db); return NextResponse.json(await dueFollowUps(db))
       case 'add': {
         const list = Array.isArray(x.prospects) ? x.prospects : []

@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { AGENT_NAME, CHANNEL_LABEL, STAGE_LABEL, TYPE_LABEL, type Account, type AccountType, type Stage } from '@/lib/crm'
+import { AGENT_NAME, CHANNEL_LABEL, DRAFT_CHANNELS, STAGE_LABEL, TYPE_LABEL, type Account, type AccountType, type Stage } from '@/lib/crm'
 
 // Small shared pieces for the CRM screens (A34). Styles live in src/app/(cs)/cs.css.
 
@@ -57,7 +57,7 @@ export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account
   )
 }
 
-type DraftAccount = Pick<Account, 'id' | 'stage' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on' | 'ig_text' | 'ig_why' | 'ig_by' | 'ig_on'>
+type DraftAccount = Pick<Account, 'id' | 'stage' | 'email' | 'instagram' | 'website' | 'phone' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on' | 'ig_text' | 'ig_why' | 'ig_by' | 'ig_on'>
 
 /**
  * The account's suggested message (Kyle, 2026-12-05). Agents write it straight into the CRM; Kyle reads it here,
@@ -84,7 +84,13 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const [copied, setCopied] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   if (!dText) return null
-  const channel = ig ? 'instagram' : a.draft_channel ?? 'email'
+  const draftChannel = ig ? 'instagram' : a.draft_channel ?? 'email'
+  // "Sent via" defaults to the draft's channel, but a draft written for email on a shop with no email is usually sent by Instagram.
+  const [via, setVia] = useState(() => draftChannel === 'email' && !a.email && a.instagram ? 'instagram' : draftChannel)
+  const [contacts, setContacts] = useState(false)
+  const [cf, setCf] = useState({ email: a.email ?? '', instagram: a.instagram ?? '', website: a.website ?? '', phone: a.phone ?? '' })
+  const channel = via
+  const missing = channel === 'email' && !a.email ? 'No email on file for this shop.' : channel === 'instagram' && !a.instagram ? 'No Instagram handle on file for this shop.' : null
   const changed = text !== (dText ?? '') || (!ig && subject !== (a.draft_subject ?? ''))
   const author = dBy === 'kyle' ? 'Edited by you' : `Suggested by ${AGENT_NAME[dBy ?? ''] ?? dBy ?? 'an agent'}`
   const slotArg = ig ? { slot: 'instagram' } : {}
@@ -101,13 +107,17 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
       setCopied(true); setTimeout(() => setCopied(false), 2000)
     } catch { setErr('Could not copy. Select the text and copy it by hand.') }
   }
+  const saveContacts = async () => {
+    setBusy('contacts'); setErr(null)
+    try { await api(`/api/crm/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify(cf) }); setContacts(false); onDone() } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
+  }
   const sentNote = channel === 'email' && subject.trim() ? `Subject: ${subject.trim()}\n\n${text}` : text
   const sm = compact ? ' sm' : ''
   return (
     <div className="draft">
       <div className="draft-h">
         <b>{ig ? 'Suggested Instagram message' : 'Suggested message'}</b>
-        <span className="pill todo">{CHANNEL_LABEL[channel] ?? channel}</span>
+        <span className="pill todo">{CHANNEL_LABEL[draftChannel] ?? draftChannel}</span>
         {dBy !== 'kyle' && <span className="pill wait">Not reviewed</span>}
         <span className="muted small">{author}{dOn ? ` · ${fmtDay(dOn)}` : ''}</span>
       </div>
@@ -125,6 +135,9 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
       )}
       <div className="acts">
         <button className={`btn${sm}`} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+        <select className="inp" value={via} onChange={e => setVia(e.target.value)} aria-label="Sent via" title="How you actually sent it. This is what gets logged.">
+          {DRAFT_CHANNELS.map(c => <option key={c} value={c}>Sent via {CHANNEL_LABEL[c] ?? c}</option>)}
+        </select>
         <button className={`btn dark${sm}`} disabled={!!busy || !text.trim()} onClick={() => run('sent', { action: 'sent', draft: true, note: sentNote, how: channel, ...slotArg })}
           title="Tap after you've sent it yourself. Logs the exact text and sets the next follow-up.">{busy === 'sent' ? 'Saving…' : 'I sent it'}</button>
         {compact && !open && <button className={`btn${sm}`} onClick={() => setOpen(true)}>Read and edit</button>}
@@ -132,6 +145,21 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
         {!compact && <button className={`btn${sm}`} disabled={!!busy} onClick={() => { if (confirm('Discard this suggested message?')) run('clear', { action: 'clear_draft', ...slotArg }) }}>Discard</button>}
         {compact && <Link className="small" href={`/crm/${a.id}`}>Open</Link>}
       </div>
+      {missing && <p className="small muted">{missing} <button className="btn sm" onClick={() => setContacts(!contacts)}>{contacts ? 'Close' : 'Update contact info'}</button></p>}
+      {!missing && <p className="small muted"><button className="btn sm" onClick={() => setContacts(!contacts)}>{contacts ? 'Close' : 'Update contact info'}</button></p>}
+      {contacts && (
+        <form className="frm" onSubmit={e => { e.preventDefault(); saveContacts() }}>
+          <div className="two">
+            <label>Email<input className="inp" value={cf.email} onChange={e => setCf({ ...cf, email: e.target.value })} placeholder="buyer@shop.com" /></label>
+            <label>Instagram<input className="inp" value={cf.instagram} onChange={e => setCf({ ...cf, instagram: e.target.value })} placeholder="@handle" /></label>
+          </div>
+          <div className="two">
+            <label>Website<input className="inp" value={cf.website} onChange={e => setCf({ ...cf, website: e.target.value })} placeholder="shopname.com" /></label>
+            <label>Phone<input className="inp" value={cf.phone} onChange={e => setCf({ ...cf, phone: e.target.value })} placeholder="919-555-0100" /></label>
+          </div>
+          <div className="acts"><button className="btn dark" disabled={busy === 'contacts'}>{busy === 'contacts' ? 'Saving…' : 'Save contacts'}</button></div>
+        </form>
+      )}
       {err && <p className="err">{err}</p>}
     </div>
   )

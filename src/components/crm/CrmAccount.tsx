@@ -25,6 +25,7 @@ export function CrmAccount({ id }: { id: number }) {
   const [err, setErr] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
   const [declining, setDeclining] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [today] = useState(() => etDay(Date.now()))
 
   const load = useCallback(async () => {
@@ -42,11 +43,9 @@ export function CrmAccount({ id }: { id: number }) {
   const doAct = async (body: Record<string, unknown>) => {
     try { const r = await act(id, body) as Out; setD(prev => ({ ...prev, ...r })); setErr(null) } catch (e) { setErr((e as Error).message) }
   }
-  const remove = async () => {
-    if (!confirm(`Delete ${a.name} for good? Use this only for mistakes and duplicates. To keep agents from suggesting it again, use Decline instead.`)) return
-    try { await api(`/api/crm/accounts/${id}`, { method: 'DELETE' }); router.push('/crm') } catch (e) { setErr((e as Error).message) }
+  const remove = async (reason: string) => {
+    try { await api(`/api/crm/accounts/${id}`, { method: 'DELETE', body: JSON.stringify({ reason }) }); router.push('/crm') } catch (e) { setErr((e as Error).message) }
   }
-
   return (
     <>
       <div className="crm-h">
@@ -138,8 +137,10 @@ export function CrmAccount({ id }: { id: number }) {
                   <p className="small muted" style={{ marginTop: 0 }}>Decline keeps the record, so agents never suggest it again.</p>
                   <div className="acts"><button className="btn" onClick={() => setDeclining(true)}>Decline this prospect</button></div>
                 </>)}
-            <p className="small muted">Delete is for mistakes and duplicates only.</p>
-            <div className="acts"><button className="btn sm danger" onClick={remove}>Delete for good</button></div>
+            <p className="small muted">Delete is for mistakes and duplicates only. It asks for a reason, so the agents learn from it.</p>
+            {deleting
+              ? <ReasonForm label="Why delete it?" submit="Delete for good" danger onCancel={() => setDeleting(false)} onSubmit={remove} />
+              : <div className="acts"><button className="btn sm danger" onClick={() => setDeleting(true)}>Delete for good</button></div>}
           </section>
         </div>
       </div>
@@ -283,6 +284,21 @@ function PersonForm({ onAdd }: { onAdd: (p: Record<string, string>) => Promise<v
   )
 }
 
+const WHY_CHIPS = ['Wrong type of shop', 'Too big or a chain', 'Competes with us', 'Out of our area', 'Already stocks something similar', 'No good way to reach them']
+
+function ReasonForm({ label, submit, danger, onSubmit, onCancel }: { label: string; submit: string; danger?: boolean; onSubmit: (reason: string) => Promise<void>; onCancel: () => void }) {
+  const [why, setWhy] = useState('')
+  const [busy, setBusy] = useState(false)
+  const chips = ['Duplicate', 'Added by mistake', ...WHY_CHIPS]
+  return (
+    <form className="frm" onSubmit={async e => { e.preventDefault(); if (why.trim().length < 3) return; setBusy(true); await onSubmit(why.trim()); setBusy(false) }}>
+      <div className="chips">{chips.map(c => <button type="button" key={c} className={`chip${why.startsWith(c) ? ' on' : ''}`} onClick={() => setWhy(c + ': ')}>{c}</button>)}</div>
+      <label>{label}<input className="inp" value={why} onChange={e => setWhy(e.target.value)} placeholder="a few words, so the agents learn from it" /></label>
+      <div className="acts"><button className={`btn${danger ? ' danger' : ' dark'}`} disabled={busy || why.trim().length < 3}>{busy ? 'Saving…' : submit}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+    </form>
+  )
+}
+
 function DeclineForm({ onDecline, onCancel, today }: { onDecline: (b: Record<string, string>) => Promise<void>; onCancel: () => void; today: string }) {
   const [reason, setReason] = useState<'already_contacted' | 'not_a_fit' | ''>('')
   const [how, setHow] = useState('email')
@@ -305,9 +321,14 @@ function DeclineForm({ onDecline, onCancel, today }: { onDecline: (b: Record<str
           </div>
         </>
       )}
-      {reason === 'not_a_fit' && <p className="small muted" style={{ margin: '4px 0' }}>It moves to Declined. Agents see your note and will not suggest it again.</p>}
-      {reason && <label>Note<input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder={reason === 'not_a_fit' ? 'why it is not a fit' : 'optional'} /></label>}
-      <div className="acts"><button className="btn dark" disabled={!reason}>Save</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+      {reason === 'not_a_fit' && (
+        <>
+          <p className="small muted" style={{ margin: '4px 0' }}>It moves to Declined. The agents read your reason and will not suggest it, or shops like it, again.</p>
+          <div className="chips">{WHY_CHIPS.map(c => <button type="button" key={c} className={`chip${note.startsWith(c) ? ' on' : ''}`} onClick={() => setNote(c + ': ')}>{c}</button>)}</div>
+        </>
+      )}
+      {reason && <label>{reason === 'not_a_fit' ? 'Why (required)' : 'Note'}<input className="inp" value={note} onChange={e => setNote(e.target.value)} placeholder={reason === 'not_a_fit' ? 'a few words on why it is not a fit' : 'optional'} /></label>}
+      <div className="acts"><button className="btn dark" disabled={!reason || (reason === 'not_a_fit' && note.trim().length < 3)}>Save</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
     </form>
   )
 }

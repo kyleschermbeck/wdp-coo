@@ -128,6 +128,15 @@ export function ensureCrm(db: Client): Promise<void> {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_order_links_account ON crm_order_links (account_id)`)
+      // Why Kyle declined or deleted a prospect an agent suggested (2026-12-09). Survives deletes so agents can learn from it.
+      await db.execute(`CREATE TABLE IF NOT EXISTS crm_feedback (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        action TEXT NOT NULL,
+        account_name TEXT NOT NULL, account_ref TEXT, type TEXT, city TEXT, region TEXT, website TEXT, why_prospect TEXT, added_by TEXT,
+        reason TEXT NOT NULL,
+        by TEXT NOT NULL DEFAULT 'kyle',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_accounts_due ON crm_accounts (next_follow_up)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
       try { await db.execute(`ALTER TABLE crm_log ADD COLUMN edited_at TEXT`) } catch { /* already exists */ }
@@ -486,6 +495,8 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
         await changeStage(db, id, 'contacted', by, { on })
         await setFields(db, id, { needs_research: 0 })
       } else if (x.reason === 'not_a_fit') {
+        if (!note || note.length < 3) throw new CrmError('Say why it is not a fit, so the agents can learn from it')
+        await recordFeedback(db, a, 'declined', note, by)
         await changeStage(db, id, 'declined', by, { why: note ? `Not a fit: ${note}` : 'Not a fit.' })
         await setFields(db, id, { decline_reason: 'not_a_fit', decline_note: note, needs_research: 0, next_follow_up: null, follow_up_note: null })
       } else throw new CrmError('Decline needs a reason: already_contacted or not_a_fit')
@@ -532,8 +543,25 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
   return getAccount(db, id)
 }
 
-export async function deleteAccount(db: Client, id: number) {
-  await mustGet(db, id)
+/** Keeps a snapshot of the prospect and Kyle's reason, so agents can learn from a decline or delete. */
+export async function recordFeedback(db: Client, a: Account, action: 'declined' | 'deleted', reason: string, by: string) {
+  await db.execute({
+    sql: `INSERT INTO crm_feedback (action, account_name, account_ref, type, city, region, website, why_prospect, added_by, reason, by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [action, a.name, a.ref ?? null, a.type, a.city ?? null, a.region ?? null, a.website ?? null, a.why_prospect ?? null, a.added_by ?? null, reason, by],
+  })
+}
+
+export async function listFeedback(db: Client, limit = 200) {
+  await ensureCrm(db)
+  return rowsOf<{ id: number; action: string; account_name: string; type: string | null; city: string | null; region: string | null; why_prospect: string | null; added_by: string | null; reason: string; created_at: string }>(await db.execute({
+    sql: `SELECT id, action, account_name, type, city, region, why_prospect, added_by, reason, created_at FROM crm_feedback ORDER BY id DESC LIMIT ?`, args: [Math.min(Math.max(limit, 1), 500)] }))
+}
+
+export async function deleteAccount(db: Client, id: number, reason: string, by = 'kyle') {
+  const a = await mustGet(db, id)
+  const why = reason.trim()
+  if (why.length < 3) throw new CrmError('Say why you are deleting it, so the agents can learn from it')
+  await recordFeedback(db, a, 'deleted', why, by)
   await db.execute({ sql: `DELETE FROM crm_log WHERE account_id = ?`, args: [id] })
   await db.execute({ sql: `DELETE FROM crm_people WHERE account_id = ?`, args: [id] })
   await db.execute({ sql: `DELETE FROM crm_accounts WHERE id = ?`, args: [id] })

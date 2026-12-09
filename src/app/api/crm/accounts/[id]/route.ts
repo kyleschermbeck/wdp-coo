@@ -41,11 +41,12 @@ export async function POST(req: NextRequest, ctx: Ctx) {
 }
 
 // Delete is for mistakes and duplicates only. Declining keeps the record so agents never suggest it again.
-export async function DELETE(_req: NextRequest, ctx: Ctx) {
+export async function DELETE(req: NextRequest, ctx: Ctx) {
   const id = await idOf(ctx)
   if (!id) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   try {
-    await deleteAccount(await getDb(), id)
+    const body = await req.json().catch(() => ({})) as { reason?: string }
+    await deleteAccount(await getDb(), id, String(body.reason ?? ''))
     return NextResponse.json({ ok: true })
   } catch (e) { return fail(e) }
 }
