@@ -57,7 +57,7 @@ export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account
   )
 }
 
-type DraftAccount = Pick<Account, 'id' | 'stage' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on'>
+type DraftAccount = Pick<Account, 'id' | 'stage' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on' | 'ig_text' | 'ig_why' | 'ig_by' | 'ig_on'>
 
 /**
  * The account's suggested message (Kyle, 2026-12-05). Agents write it straight into the CRM; Kyle reads it here,
@@ -70,17 +70,24 @@ const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 /** The message as HTML with every web address a real hyperlink, so pasting into Gmail keeps the links. */
 const toHtml = (t: string) => esc(t).replace(/https?:\/\/[^\s]*[^\s.,;:!?)'"&]/g, u => `<a href="${u}">${u}</a>`).replace(/\n/g, '<br>')
 
-export function SuggestedMessage({ a, onDone, compact }: { a: DraftAccount; onDone: (r?: unknown) => void; compact?: boolean }) {
-  const [text, setText] = useState(a.draft_text ?? '')
-  const [subject, setSubject] = useState(a.draft_subject ?? '')
+export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount; onDone: (r?: unknown) => void; compact?: boolean; slot?: 'instagram' }) {
+  // slot="instagram" shows the second suggested message (the Instagram DM that goes with the email) with its own buttons.
+  const ig = slot === 'instagram'
+  const dText = ig ? a.ig_text : a.draft_text
+  const dWhy = ig ? a.ig_why : a.draft_why
+  const dBy = ig ? a.ig_by : a.draft_by
+  const dOn = ig ? a.ig_on : a.draft_on
+  const [text, setText] = useState(dText ?? '')
+  const [subject, setSubject] = useState(ig ? '' : a.draft_subject ?? '')
   const [open, setOpen] = useState(!compact)
   const [busy, setBusy] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  if (!a.draft_text) return null
-  const channel = a.draft_channel ?? 'email'
-  const changed = text !== (a.draft_text ?? '') || subject !== (a.draft_subject ?? '')
-  const author = a.draft_by === 'kyle' ? 'Edited by you' : `Suggested by ${AGENT_NAME[a.draft_by ?? ''] ?? a.draft_by ?? 'an agent'}`
+  if (!dText) return null
+  const channel = ig ? 'instagram' : a.draft_channel ?? 'email'
+  const changed = text !== (dText ?? '') || (!ig && subject !== (a.draft_subject ?? ''))
+  const author = dBy === 'kyle' ? 'Edited by you' : `Suggested by ${AGENT_NAME[dBy ?? ''] ?? dBy ?? 'an agent'}`
+  const slotArg = ig ? { slot: 'instagram' } : {}
   const run = async (key: string, body: Record<string, unknown>) => {
     setBusy(key); setErr(null)
     try { onDone(await act(a.id, body)) } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
@@ -99,18 +106,18 @@ export function SuggestedMessage({ a, onDone, compact }: { a: DraftAccount; onDo
   return (
     <div className="draft">
       <div className="draft-h">
-        <b>Suggested message</b>
+        <b>{ig ? 'Suggested Instagram message' : 'Suggested message'}</b>
         <span className="pill todo">{CHANNEL_LABEL[channel] ?? channel}</span>
-        {a.draft_by !== 'kyle' && <span className="pill wait">Not reviewed</span>}
-        <span className="muted small">{author}{a.draft_on ? ` · ${fmtDay(a.draft_on)}` : ''}</span>
+        {dBy !== 'kyle' && <span className="pill wait">Not reviewed</span>}
+        <span className="muted small">{author}{dOn ? ` · ${fmtDay(dOn)}` : ''}</span>
       </div>
-      {a.draft_why && <p className="small muted draft-why">{a.draft_why}</p>}
+      {dWhy && <p className="small muted draft-why">{dWhy}</p>}
       {compact && !open ? (
         <p className="tx clamp2 draft-peek" onClick={() => setOpen(true)}>{text}</p>
       ) : (
         <div className="frm">
           {channel === 'email' && <label>Subject<input className="inp" value={subject} onChange={e => setSubject(e.target.value)} /></label>}
-          <textarea className="inp" rows={compact ? 6 : 9} value={text} onChange={e => setText(e.target.value)} aria-label="Suggested message" />
+          <textarea className="inp" rows={compact ? 6 : 9} value={text} onChange={e => setText(e.target.value)} aria-label={ig ? 'Suggested Instagram message' : 'Suggested message'} />
           {urlsIn(text).length > 0 && (
             <p className="small muted draft-links">Links in this message: {urlsIn(text).map((u, i) => <span key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noopener noreferrer">{u.replace(/^https?:\/\/(www\.)?/, '')}</a></span>)}</p>
           )}
@@ -118,11 +125,11 @@ export function SuggestedMessage({ a, onDone, compact }: { a: DraftAccount; onDo
       )}
       <div className="acts">
         <button className={`btn${sm}`} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-        <button className={`btn dark${sm}`} disabled={!!busy || !text.trim()} onClick={() => run('sent', { action: 'sent', draft: true, note: sentNote, how: channel })}
+        <button className={`btn dark${sm}`} disabled={!!busy || !text.trim()} onClick={() => run('sent', { action: 'sent', draft: true, note: sentNote, how: channel, ...slotArg })}
           title="Tap after you've sent it yourself. Logs the exact text and sets the next follow-up.">{busy === 'sent' ? 'Saving…' : 'I sent it'}</button>
         {compact && !open && <button className={`btn${sm}`} onClick={() => setOpen(true)}>Read and edit</button>}
-        {changed && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('draft', { action: 'draft', text, subject })}>{busy === 'draft' ? 'Saving…' : 'Save edits'}</button>}
-        {!compact && <button className={`btn${sm}`} disabled={!!busy} onClick={() => { if (confirm('Discard this suggested message?')) run('clear', { action: 'clear_draft' }) }}>Discard</button>}
+        {changed && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('draft', { action: 'draft', text, subject, ...slotArg })}>{busy === 'draft' ? 'Saving…' : 'Save edits'}</button>}
+        {!compact && <button className={`btn${sm}`} disabled={!!busy} onClick={() => { if (confirm('Discard this suggested message?')) run('clear', { action: 'clear_draft', ...slotArg }) }}>Discard</button>}
         {compact && <Link className="small" href={`/crm/${a.id}`}>Open</Link>}
       </div>
       {err && <p className="err">{err}</p>}

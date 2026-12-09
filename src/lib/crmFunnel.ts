@@ -55,7 +55,7 @@ export async function funnelData(db: Client): Promise<{ stages: StageCount[]; or
   await ensureCrm(db)
   await ensureStreams(db)
   const stages = (await db.execute(`SELECT type, stage, COUNT(*) AS n,
-      SUM(CASE WHEN draft_text IS NOT NULL AND draft_text != '' THEN 1 ELSE 0 END) AS ready
+      SUM(CASE WHEN (draft_text IS NOT NULL AND draft_text != '') OR (ig_text IS NOT NULL AND ig_text != '') THEN 1 ELSE 0 END) AS ready
     FROM crm_accounts GROUP BY type, stage`)).rows.map(r => ({ type: (r.type as string | null) ?? null, stage: String(r.stage), n: Number(r.n), ready: Number(r.ready ?? 0) }))
 
   const rows = (await db.execute(`SELECT o.shopify_id, o.order_name, o.order_number, o.created_at,

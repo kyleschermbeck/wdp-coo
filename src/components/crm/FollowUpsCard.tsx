@@ -28,7 +28,8 @@ export function FollowUpsCard() {
           <div className="s"><Due a={a} today={d.today} /></div>
           {a.last_summary && <div className="s"><span className="tx clamp2">Last: {a.last_kind ? `${LOG_LABEL[a.last_kind] ?? a.last_kind}, ` : ''}{a.last_summary}</span></div>}
           <SuggestedMessage key={`${a.draft_on}|${a.draft_text}`} a={a} onDone={() => load()} compact />
-          <QuickActions a={a} onDone={load} compact hideSent={!!a.draft_text} />
+          <SuggestedMessage key={`ig|${a.ig_on}|${a.ig_text}`} slot="instagram" a={a} onDone={() => load()} compact />
+          <QuickActions a={a} onDone={load} compact hideSent={!!a.draft_text || !!a.ig_text} />
         </div>
       ))}
       {d && d.research > 0 && <p className="small muted" style={{ margin: '8px 0 0' }}><Link href="/crm">{d.research} prospect{d.research === 1 ? '' : 's'}</Link> you added {d.research === 1 ? 'is' : 'are'} waiting on Sal&apos;s research.</p>}

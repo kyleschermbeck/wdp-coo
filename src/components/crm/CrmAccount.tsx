@@ -76,7 +76,8 @@ export function CrmAccount({ id }: { id: number }) {
               <h3 className="card-h"><span>Next step</span></h3>
               <div><Due a={a} today={today} /></div>
               <SuggestedMessage key={`${a.draft_on}|${a.draft_text}`} a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
-              <QuickActions a={a} onDone={load} hideSent={!!a.draft_text} />
+              <SuggestedMessage key={`ig|${a.ig_on}|${a.ig_text}`} slot="instagram" a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
+              <QuickActions a={a} onDone={load} hideSent={!!a.draft_text || !!a.ig_text} />
               <FollowUpEdit key={`${a.next_follow_up}|${a.follow_up_note}`} a={a} onSave={patch} />
               <div className="frm row">
                 <label>Stage

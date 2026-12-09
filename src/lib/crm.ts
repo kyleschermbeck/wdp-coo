@@ -67,6 +67,11 @@ export interface Account {
   draft_why: string | null
   draft_by: string | null
   draft_on: string | null
+  // Second suggested message (Kyle, 2026-12-08): the Instagram DM that goes with the email. Same rules as the first.
+  ig_text: string | null
+  ig_why: string | null
+  ig_by: string | null
+  ig_on: string | null
 }
 export type AccountRow = Account & { orders_count: number | null; total_spent: number | null; last_order_on: string | null }
 
@@ -127,7 +132,7 @@ export function ensureCrm(db: Client): Promise<void> {
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
       try { await db.execute(`ALTER TABLE crm_log ADD COLUMN edited_at TEXT`) } catch { /* already exists */ }
       // Suggested message columns (added 2026-12-05; safe no-op once present).
-      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT']) {
+      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT', 'ig_text TEXT', 'ig_why TEXT', 'ig_by TEXT', 'ig_on TEXT']) {
         try { await db.execute(`ALTER TABLE crm_accounts ADD COLUMN ${col}`) } catch { /* already exists */ }
       }
     })().catch(e => { ready = null; throw e })
@@ -388,16 +393,19 @@ export interface ActionIn {
   person?: { name?: string; role?: string; email?: string; phone?: string; instagram?: string; source?: string }; person_id?: number
   /** For 'sent': true when Kyle sent the suggested message; note then holds the text he sent. For 'draft': the new text. */
   draft?: boolean; text?: string; subject?: string; channel?: string; why?: string
+  /** 'instagram' targets the Instagram message slot instead of the main suggested message (for sent, draft and clear_draft). */
+  slot?: string
 }
 
 const HOW: Record<string, LogKind> = { email: 'email', faire_message: 'faire_message', visit: 'visit', call: 'call', instagram: 'instagram', text: 'text' }
 export const DRAFT_CHANNELS = ['faire_message', 'email', 'instagram', 'text'] as const
 export const CHANNEL_LABEL: Record<string, string> = { faire_message: 'Faire message', email: 'Email', instagram: 'Instagram DM', text: 'Text' }
 const NO_DRAFT = { draft_text: null, draft_subject: null, draft_channel: null, draft_why: null, draft_by: null, draft_on: null }
+const NO_IG = { ig_text: null, ig_why: null, ig_by: null, ig_on: null }
 
 export interface DraftIn { text?: string; subject?: string; channel?: string; why?: string }
 
-/** Saves the account's suggested message (one at a time; a new one replaces the old). Nothing is sent. */
+/** Saves the account's suggested message (one at a time; a new one replaces the old). Channel instagram goes to its own second slot. Nothing is sent. */
 export async function setDraft(db: Client, id: number, d: DraftIn, by: string) {
   await ensureCrm(db)
   const a = await mustGet(db, id)
@@ -405,6 +413,11 @@ export async function setDraft(db: Client, id: number, d: DraftIn, by: string) {
   const text = clean(d.text, 6000)
   if (!text) throw new CrmError('A suggested message needs text')
   const channel = (DRAFT_CHANNELS as readonly string[]).includes(d.channel ?? '') ? d.channel! : (a.draft_channel ?? (a.type === 'faire_retailer' ? 'faire_message' : 'email'))
+  // An Instagram message has its own slot, so it sits beside the email instead of replacing it.
+  if (channel === 'instagram') {
+    await setFields(db, id, { ig_text: text, ig_why: clean(d.why, 1000) ?? (by === 'kyle' ? a.ig_why : null), ig_by: by, ig_on: today() })
+    return
+  }
   await setFields(db, id, {
     draft_text: text, draft_subject: channel === 'email' ? clean(d.subject, 300) ?? (by === 'kyle' ? a.draft_subject : null) : null, draft_channel: channel,
     draft_why: clean(d.why, 1000) ?? (by === 'kyle' ? a.draft_why : null), draft_by: by, draft_on: today(),
@@ -421,11 +434,16 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
     case 'sent': {
       // A message went out. From a prospect (or a Not now retry) that is the first touch; while Contacted it is a follow-up.
       // When it was the suggested message, the log keeps the exact text Kyle sent and the suggestion is cleared.
-      const how = HOW[x.how ?? ''] ?? HOW[x.draft ? a.draft_channel ?? '' : ''] ?? 'email'
-      if (x.draft) await setFields(db, id, NO_DRAFT)
+      const ig = x.slot === 'instagram'
+      const how = ig ? 'instagram' : HOW[x.how ?? ''] ?? HOW[x.draft ? a.draft_channel ?? '' : ''] ?? 'email'
+      if (x.draft) await setFields(db, id, ig ? NO_IG : NO_DRAFT)
       if (a.stage === 'prospect' || a.stage === 'not_now') {
         await addLog(db, id, how, note ?? 'First message sent.', by, on)
         await changeStage(db, id, 'contacted', by, { on })
+      } else if (a.stage === 'contacted' && a.contacted_on === on) {
+        // Same day as the first touch (the email went out, now the Instagram message, or the other way round): part of
+        // the same first touch, so it is logged without moving the follow-up schedule.
+        await addLog(db, id, how, note ?? 'Message sent.', by, on)
       } else if (a.stage === 'contacted') {
         await addLog(db, id, 'follow_up', note ?? (a.follow_up_step <= 1 ? 'First follow-up sent.' : 'Follow-up sent.'), by, on)
         await setFields(db, id, { ...followUpAfterSent(a, on) })
@@ -497,10 +515,10 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
       break
     }
     case 'draft':
-      await setDraft(db, id, { text: x.text, subject: x.subject, channel: x.channel, why: x.why }, by)
+      await setDraft(db, id, { text: x.text, subject: x.subject, channel: x.slot === 'instagram' ? 'instagram' : x.channel, why: x.why }, by)
       break
     case 'clear_draft':
-      await setFields(db, id, NO_DRAFT)
+      await setFields(db, id, x.slot === 'instagram' ? NO_IG : NO_DRAFT)
       break
     default:
       throw new CrmError('Unknown action')

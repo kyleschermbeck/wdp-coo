@@ -133,7 +133,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
                 <span className="nm">{a.name}</span>
                 <StagePill stage={a.stage} />
                 {a.needs_research ? <span className="pill wait">Needs research</span> : null}
-                {a.draft_text ? <span className="pill prog">Message ready</span> : null}
+                {a.draft_text || a.ig_text ? <span className="pill prog">{a.draft_text && a.ig_text ? 'Messages ready' : 'Message ready'}</span> : null}
                 {a.stage !== 'declined' && needsContact(a) ? <span className="pill todo">Needs contact info</span> : null}
               </div>
               <div className="s">
