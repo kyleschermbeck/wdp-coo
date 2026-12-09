@@ -279,3 +279,20 @@ button.box.tick:focus-visible { outline: 2px solid var(--fg); outline-offset: 2p
 /* editing a CRM log entry (Kyle, 2026-12-07) */
 .linkbtn { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; text-decoration: underline; font: inherit; }
 .linkbtn:hover { color: var(--fg); }
+
+/* Ticket sidebar on Today (Kyle, 2026-12-09) */
+.wi-row { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 10px 6px; margin: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 0; }
+.wi-row:hover { background: var(--hover); }
+.wi-row.on { background: var(--sel); }
+.wi-row .t { font-weight: 500; display: flex; gap: 7px; align-items: baseline; }
+.wi-row .s { font-size: 12.5px; color: var(--muted); margin-top: 3px; display: flex; gap: 6px; align-items: flex-start; }
+.wi-row .s .tx { flex: 1; min-width: 0; }
+.tk-scrim { display: none; }
+.tk-side { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); z-index: 80; background: var(--page); border-left: 1px solid var(--line2); box-shadow: -10px 0 30px rgba(28,26,23,.10); overflow-y: auto; padding: 16px 18px 28px; }
+.tk-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; margin-bottom: 12px; }
+.tk-title { font-weight: 600; font-size: 15px; line-height: 1.35; }
+.tk-body .wi-needs:first-of-type { margin-top: 12px; }
+@media (max-width: 767px) {
+  .tk-scrim { display: block; position: fixed; inset: 0; z-index: 99; background: rgba(28,26,23,.32); }
+  .tk-side { z-index: 100; width: 100vw; border-left: 0; padding-bottom: calc(28px + env(safe-area-inset-bottom)); }
+}

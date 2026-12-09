@@ -5,7 +5,7 @@ import { Tree } from '@/components/cs/Tree'
 import { FollowUpsCard } from '@/components/crm/FollowUpsCard'
 import { GmailSync } from '@/components/crm/GmailSync'
 import { Av, Card, Empty, Key } from '@/components/cs/ui'
-import { WaitingApproval, WaitingTicket } from '@/components/cs/WaitingItem'
+import { WaitingApproval, WaitingTickets } from '@/components/cs/WaitingItem'
 import { dueItems, firstName, waitingItems, type CsPriority } from '@/lib/csuite'
 
 // Today: the first screen. What needs Kyle, the week's priorities, the work by epic, and what was just decided.
@@ -47,7 +47,7 @@ export default function TodayPage() {
               <Card title="Waiting on you" aside={waiting.length ? <Link href="/work?filter=wait">{waiting.length} {waiting.length === 1 ? 'ticket' : 'tickets'} &middot; Open in tickets</Link> : String(waiting.length + s.approvals.length)}>
                 {waiting.length + s.approvals.length === 0 && <Empty>Nothing is waiting on you.</Empty>}
                 {s.approvals.map((a, i) => <WaitingApproval key={'ap' + i} a={a} />)}
-                {waiting.map(a => <WaitingTicket key={a.id} a={a} epic={(s.epics ?? []).find(e => e.num === a.epic)} />)}
+                {waiting.length > 0 && <WaitingTickets tickets={waiting} epics={s.epics ?? []} />}
               </Card>
               <Card title="Work by epic" aside={<Link href="/work">Open all</Link>}>
                 <Tree epics={s.epics ?? []} actions={s.actions} controls={false} />
