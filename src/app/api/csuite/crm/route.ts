@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
 import { getDb } from '@/lib/db'
 import { accountOrders, syncOrdersSafely } from '@/lib/crmOrders'
-import { CrmError, STAGES, addLog, changeStage, completeResearch, dueFollowUps, getAccount, listAccounts, listFeedback, setDraft, upsertProspect, type DraftIn, type ProspectIn, type Stage } from '@/lib/crm'
+import { CrmError, STAGES, addLog, changeStage, completeResearch, dueFollowUps, getAccount, listAccounts, listFeedback, setDraft, setFollowUps, upsertProspect, type DraftIn, type ProspectIn, type Stage } from '@/lib/crm'
 
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60
@@ -32,6 +32,7 @@ interface In {
   op?: string; agent?: string; view?: string; type?: string; q?: string; id?: number
   prospects?: ProspectIn[]; research?: ProspectIn; note?: string; kind?: string; stage?: string; kyleSaid?: string; on?: string
   drafts?: (DraftIn & { id?: number })[]
+  items?: { id?: number; channel?: string; followups?: string[] }[]
 }
 
 export async function POST(req: NextRequest) {
@@ -81,6 +82,18 @@ export async function POST(req: NextRequest) {
         const results = []
         for (const d of list) {
           try { await setDraft(db, Number(d.id), d, agent); results.push({ id: d.id, status: 'saved' }) }
+          catch (e) { results.push({ id: d.id, status: 'failed', error: e instanceof CrmError ? e.message : String(e).slice(0, 200) }) }
+        }
+        return NextResponse.json({ results })
+      }
+      case 'followups': {
+        // Pre-written follow-ups for a first message already in the CRM: [{ id, channel: email|instagram, followups: [day 5 text, day 12 text] }].
+        const list = Array.isArray(x.items) ? x.items : []
+        if (!list.length) return NextResponse.json({ error: 'No items' }, { status: 400 })
+        if (list.length > MAX_PROSPECTS) return NextResponse.json({ error: `At most ${MAX_PROSPECTS} per call` }, { status: 400 })
+        const results = []
+        for (const d of list) {
+          try { await setFollowUps(db, Number(d.id), String(d.channel ?? ''), d.followups, agent); results.push({ id: d.id, status: 'saved' }) }
           catch (e) { results.push({ id: d.id, status: 'failed', error: e instanceof CrmError ? e.message : String(e).slice(0, 200) }) }
         }
         return NextResponse.json({ results })

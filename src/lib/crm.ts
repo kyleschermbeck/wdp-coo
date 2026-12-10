@@ -72,6 +72,13 @@ export interface Account {
   ig_why: string | null
   ig_by: string | null
   ig_on: string | null
+  // Pre-written follow-ups (Kyle, 2026-12-10): day 5 and day 12 for the email and the Instagram message. Sent first touch promotes the next one into the message slot.
+  fu_email_1: string | null
+  fu_email_2: string | null
+  fu_ig_1: string | null
+  fu_ig_2: string | null
+  fu_by: string | null
+  fu_on: string | null
 }
 export type AccountRow = Account & { orders_count: number | null; total_spent: number | null; last_order_on: string | null; faire_customer: number }
 
@@ -141,7 +148,7 @@ export function ensureCrm(db: Client): Promise<void> {
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
       try { await db.execute(`ALTER TABLE crm_log ADD COLUMN edited_at TEXT`) } catch { /* already exists */ }
       // Suggested message columns (added 2026-12-05; safe no-op once present).
-      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT', 'ig_text TEXT', 'ig_why TEXT', 'ig_by TEXT', 'ig_on TEXT']) {
+      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT', 'ig_text TEXT', 'ig_why TEXT', 'ig_by TEXT', 'ig_on TEXT', 'fu_email_1 TEXT', 'fu_email_2 TEXT', 'fu_ig_1 TEXT', 'fu_ig_2 TEXT', 'fu_by TEXT', 'fu_on TEXT']) {
         try { await db.execute(`ALTER TABLE crm_accounts ADD COLUMN ${col}`) } catch { /* already exists */ }
       }
     })().catch(e => { ready = null; throw e })
@@ -304,6 +311,7 @@ export async function changeStage(db: Client, id: number, stage: Stage, by: stri
   if (stage === 'contacted') f.contacted_on = on
   if (stage !== 'declined') { f.decline_reason = null; f.decline_note = null }
   await setFields(db, id, f)
+  if (stage !== 'prospect' && stage !== 'contacted') await dropFollowUps(db, id)
   if (a.stage !== stage) await addLog(db, id, 'stage', `${STAGE_LABEL[a.stage] ?? a.stage} → ${STAGE_LABEL[stage]}${opts.why ? `. ${opts.why}` : ''}`, by, on)
 }
 
@@ -418,7 +426,52 @@ export const CHANNEL_LABEL: Record<string, string> = { faire_message: 'Faire mes
 const NO_DRAFT = { draft_text: null, draft_subject: null, draft_channel: null, draft_why: null, draft_by: null, draft_on: null }
 const NO_IG = { ig_text: null, ig_why: null, ig_by: null, ig_on: null }
 
-export interface DraftIn { text?: string; subject?: string; channel?: string; why?: string }
+export interface DraftIn { text?: string; subject?: string; channel?: string; why?: string; followups?: string[] }
+
+const FU_COLS = { email: ['fu_email_1', 'fu_email_2'], instagram: ['fu_ig_1', 'fu_ig_2'] } as const
+const FU_DAY = ['day 5', 'day 12']
+
+/** Stores the pre-written follow-ups for one channel (email or Instagram). Nothing is sent or shown until the first message is sent. */
+export async function setFollowUps(db: Client, id: number, channel: string, list: unknown, by: string) {
+  await ensureCrm(db)
+  const a = await mustGet(db, id)
+  if (a.stage === 'declined') throw new CrmError('This account is declined; no messages for it', 409)
+  if (channel !== 'email' && channel !== 'instagram') throw new CrmError('Follow-ups are for the email or the Instagram message')
+  const texts = (Array.isArray(list) ? list : []).slice(0, 2).map(t => clean(typeof t === 'string' ? t : '', 6000))
+  if (!texts.some(Boolean)) throw new CrmError('Follow-ups need text')
+  const [c1, c2] = FU_COLS[channel]
+  await setFields(db, id, { [c1]: texts[0] ?? null, [c2]: texts[1] ?? null, fu_by: by, fu_on: today() })
+}
+
+/** Drops every unsent follow-up, and any promoted follow-up still sitting in a message slot. Called when the account replies, orders or is declined. */
+export async function dropFollowUps(db: Client, id: number) {
+  const a = await mustGet(db, id)
+  const f: Record<string, InValue> = { fu_email_1: null, fu_email_2: null, fu_ig_1: null, fu_ig_2: null }
+  if (a.draft_why?.startsWith('Follow-up')) Object.assign(f, NO_DRAFT)
+  if (a.ig_why?.startsWith('Follow-up')) Object.assign(f, NO_IG)
+  await setFields(db, id, f)
+}
+
+/** After a message went out on a channel, moves that channel's next follow-up into its (now empty) message slot. */
+async function promoteFollowUp(db: Client, id: number, channel: 'email' | 'instagram', subject?: string | null) {
+  const a = await mustGet(db, id)
+  if (a.stage !== 'contacted') return
+  const [c1, c2] = FU_COLS[channel]
+  const col = a[c1] ? c1 : a[c2] ? c2 : null
+  if (!col) return
+  const idx = col === c1 ? 0 : 1
+  const text = a[col]!
+  const why = `Follow-up ${idx + 1} (${FU_DAY[idx]}), pre-written when the first message was drafted. Edit it if you like, then send it.`
+  if (channel === 'instagram') {
+    if (a.ig_text) return
+    await setFields(db, id, { ig_text: text, ig_why: why, ig_by: a.fu_by ?? 'cso', ig_on: today(), [col]: null })
+  } else {
+    if (a.draft_text) return
+    const base = (subject ?? '').replace(/^re:\s*/i, '').trim()
+    await setFields(db, id, { draft_text: text, draft_subject: base ? `Re: ${base}` : null, draft_channel: 'email', draft_why: why, draft_by: a.fu_by ?? 'cso', draft_on: today(), [col]: null })
+  }
+}
+
 
 /** Saves the account's suggested message (one at a time; a new one replaces the old). Channel instagram goes to its own second slot. Nothing is sent. */
 export async function setDraft(db: Client, id: number, d: DraftIn, by: string) {
@@ -431,12 +484,14 @@ export async function setDraft(db: Client, id: number, d: DraftIn, by: string) {
   // An Instagram message has its own slot, so it sits beside the email instead of replacing it.
   if (channel === 'instagram') {
     await setFields(db, id, { ig_text: text, ig_why: clean(d.why, 1000) ?? (by === 'kyle' ? a.ig_why : null), ig_by: by, ig_on: today() })
+    if (d.followups?.length) await setFollowUps(db, id, 'instagram', d.followups, by)
     return
   }
   await setFields(db, id, {
     draft_text: text, draft_subject: channel === 'email' ? clean(d.subject, 300) ?? (by === 'kyle' ? a.draft_subject : null) : null, draft_channel: channel,
     draft_why: clean(d.why, 1000) ?? (by === 'kyle' ? a.draft_why : null), draft_by: by, draft_on: today(),
   })
+  if (d.followups?.length && channel === 'email') await setFollowUps(db, id, 'email', d.followups, by)
 }
 
 /** The one-tap actions on Today and the account page. Returns the updated account. */
@@ -460,12 +515,17 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
         // the same first touch, so it is logged without moving the follow-up schedule.
         await addLog(db, id, how, note ?? 'Message sent.', by, on)
       } else if (a.stage === 'contacted') {
+        // A second channel sent the same day as a follow-up (email, then the Instagram message) is the same follow-up: logged, schedule untouched.
+        const sameFollowUp = Number((await db.execute({ sql: `SELECT COUNT(*) AS n FROM crm_log WHERE account_id = ? AND kind = 'follow_up' AND occurred_on = ?`, args: [id, on] })).rows[0]?.n ?? 0) > 0
         await addLog(db, id, 'follow_up', note ?? (a.follow_up_step <= 1 ? 'First follow-up sent.' : 'Follow-up sent.'), by, on)
-        await setFields(db, id, { ...followUpAfterSent(a, on) })
+        if (!sameFollowUp) await setFields(db, id, { ...followUpAfterSent(a, on) })
       } else {
         await addLog(db, id, how, note ?? 'Message sent.', by, on)
         await setFields(db, id, { next_follow_up: addDays(on, 5), follow_up_note: 'Check for a reply', follow_up_step: 0 })
       }
+      // The next pre-written follow-up for this channel takes the place of the message just sent.
+      const chan = how === 'instagram' ? 'instagram' : how === 'email' ? 'email' : null
+      if (chan) await promoteFollowUp(db, id, chan, a.draft_subject)
       break
     }
     case 'replied':

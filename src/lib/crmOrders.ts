@@ -1,6 +1,6 @@
 import type { Client, InValue } from '@libsql/client'
 import { addDays, etDay } from './dateRange'
-import { STAGE_LABEL, addLog, ensureCrm, today, type Account, type Stage } from './crm'
+import { STAGE_LABEL, addLog, dropFollowUps, ensureCrm, today, type Account, type Stage } from './crm'
 
 // CRM slice 2 with the Contacts merge (A34, Kyle 2026-12-05): every Shopify order belongs to an account.
 // - Faire orders go to the retailer, named by the order's "Store name" (one business account per store).
@@ -138,6 +138,7 @@ export async function syncOrdersToCrm(db: Client): Promise<{ linked: number; acc
     } else if (f.stage) {
       f.next_follow_up = null; f.follow_up_note = null; f.follow_up_step = 0
     }
+    if (f.stage) await dropFollowUps(db, id)
     const keys = Object.keys(f)
     if (keys.length) await db.execute({ sql: `UPDATE crm_accounts SET ${keys.map(k => `${k} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`, args: [...keys.map(k => f[k]), id] })
   }

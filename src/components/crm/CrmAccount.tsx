@@ -76,6 +76,7 @@ export function CrmAccount({ id }: { id: number }) {
               <div><Due a={a} today={today} /></div>
               <SuggestedMessage key={`${a.draft_on}|${a.draft_text}`} a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
               <SuggestedMessage key={`ig|${a.ig_on}|${a.ig_text}`} slot="instagram" a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
+              <QueuedFollowUps a={a} />
               <QuickActions a={a} onDone={load} hideSent={!!a.draft_text || !!a.ig_text} />
               <FollowUpEdit key={`${a.next_follow_up}|${a.follow_up_note}`} a={a} onSave={patch} />
               <div className="frm row">
@@ -281,6 +282,23 @@ function PersonForm({ onAdd }: { onAdd: (p: Record<string, string>) => Promise<v
       <label>Instagram<input className="inp" value={p.instagram} onChange={e => setP({ ...p, instagram: e.target.value })} /></label>
       <div className="acts"><button className="btn sm dark">Add</button><button type="button" className="btn sm" onClick={() => setOpen(false)}>Cancel</button></div>
     </form>
+  )
+}
+
+const QUEUE: { k: 'fu_email_1' | 'fu_email_2' | 'fu_ig_1' | 'fu_ig_2'; label: string }[] = [
+  { k: 'fu_email_1', label: 'Email follow-up, day 5' }, { k: 'fu_email_2', label: 'Email follow-up, day 12' },
+  { k: 'fu_ig_1', label: 'Instagram follow-up, day 5' }, { k: 'fu_ig_2', label: 'Instagram follow-up, day 12' },
+]
+
+// The pre-written follow-ups waiting behind the first message. Tapping "I sent it" on a message moves its channel's next one into the message slot above.
+function QueuedFollowUps({ a }: { a: Account }) {
+  const q = QUEUE.filter(x => a[x.k])
+  if (!q.length) return null
+  return (
+    <details className="draft-q">
+      <summary className="small muted">{q.length} pre-written follow-up{q.length === 1 ? '' : 's'} queued. They appear here when you send the message before them, and clear if the shop replies or orders.</summary>
+      {q.map(x => <div key={x.k}><b className="small">{x.label}</b><p className="small" style={{ whiteSpace: 'pre-wrap', margin: '2px 0 8px' }}>{a[x.k]}</p></div>)}
+    </details>
   )
 }
 
