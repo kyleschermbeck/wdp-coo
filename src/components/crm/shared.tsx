@@ -34,24 +34,41 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
 export const act = (id: number, body: Record<string, unknown>) =>
   api(`/api/crm/accounts/${id}`, { method: 'POST', body: JSON.stringify(body) })
 
-/** Buttons that fit the account's stage: what Kyle most likely did. */
+/** Buttons that fit the account's stage: what Kyle most likely did. The notes box goes into the log with whichever button he taps. */
 export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account, 'id' | 'stage'>; onDone: () => void; compact?: boolean; hideSent?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [note, setNote] = useState('')
+  const [days, setDays] = useState(3)
   const run = async (key: string, body: Record<string, unknown>) => {
     setBusy(key); setErr(null)
-    try { await act(a.id, body); onDone() } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
+    try { await act(a.id, { ...body, ...(note.trim() ? { note: note.trim() } : {}) }); setNote(''); onDone() } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
   }
   const sentLabel = a.stage === 'prospect' ? 'Sent first message' : a.stage === 'contacted' ? 'Follow-up sent' : a.stage === 'not_now' ? 'Tried again' : 'Sent'
   const sm = compact ? ' sm' : ''
   if (a.stage === 'declined' || a.stage === 'lost') return null
+  const checking = a.stage !== 'prospect'
   return (
-    <div className="acts">
-      {!hideSent && <button className={`btn dark${sm}`} disabled={!!busy} onClick={() => run('sent', { action: 'sent' })}>{busy === 'sent' ? 'Saving…' : sentLabel}</button>}
-      <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('replied', { action: 'replied' })}>Replied</button>
-      <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('visited', { action: 'visited' })}>Visited</button>
-      {a.stage !== 'not_now' && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('not_now', { action: 'not_now' })}>Not now</button>}
-      <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('snooze', { action: 'snooze', days: 3 })}>Snooze 3 days</button>
+    <div>
+      {checking && <div className="small muted" style={{ margin: '8px 0 4px' }}>Checked for a reply? Write what you saw, then tap what happened.</div>}
+      <textarea className="inp" rows={compact ? 2 : 3} value={note} onChange={e => setNote(e.target.value)} maxLength={1500}
+        placeholder={checking ? 'Notes (optional): for example, "Left a voicemail" or "Owner said to try again after the holidays"' : 'Notes (optional)'} style={{ width: '100%', margin: '0 0 6px' }} />
+      <div className="acts">
+        {!hideSent && <button className={`btn dark${sm}`} disabled={!!busy} onClick={() => run('sent', { action: 'sent' })}>{busy === 'sent' ? 'Saving…' : sentLabel}</button>}
+        <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('replied', { action: 'replied' })}>{checking ? 'They replied' : 'Replied'}</button>
+        <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('visited', { action: 'visited' })}>Visited</button>
+        {a.stage !== 'not_now' && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('not_now', { action: 'not_now' })}>Not interested (Not now)</button>}
+      </div>
+      {checking && (
+        <div className="acts" style={{ marginTop: 6 }}>
+          <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('no_reply', { action: 'no_reply', days })}>{busy === 'no_reply' ? 'Saving…' : 'No reply yet'}</button>
+          <label className="small muted">check again in{' '}
+            <select className="inp" value={days} onChange={e => setDays(Number(e.target.value))} style={{ width: 'auto', display: 'inline-block' }}>
+              {[2, 3, 5, 7, 14].map(d => <option key={d} value={d}>{d} days</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       {err && <span className="err">{err}</span>}
     </div>
   )

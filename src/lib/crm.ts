@@ -408,7 +408,7 @@ export async function updateDetails(db: Client, id: number, p: ProspectIn & { na
   await setFields(db, id, f)
 }
 
-export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'decline', 'log', 'edit_log', 'add_person', 'remove_person', 'stage', 'draft', 'clear_draft'] as const
+export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'no_reply', 'decline', 'log', 'edit_log', 'add_person', 'remove_person', 'stage', 'draft', 'clear_draft'] as const
 export type ActionName = typeof ACTIONS[number]
 export interface ActionIn {
   action?: string; on?: string; note?: string; reason?: string; how?: string; kind?: string; stage?: string; days?: number
@@ -540,6 +540,13 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
     case 'not_now':
       await changeStage(db, id, 'not_now', by, { on, why: note ?? undefined })
       break
+    case 'no_reply': {
+      // Kyle checked and there is nothing yet (Kyle, 2026-12-11). Logs what he saw and sets the next look.
+      const days = Math.min(Math.max(Math.round(Number(x.days) || 3), 1), 60)
+      await addLog(db, id, 'follow_up', `No reply yet. Checking again in ${days} day${days === 1 ? '' : 's'}.${note ? ' ' + note : ''}`, by, on)
+      await setFields(db, id, { next_follow_up: addDays(on, days), follow_up_note: a.follow_up_note ?? 'Check for a reply' })
+      break
+    }
     case 'snooze': {
       const days = Math.min(Math.max(Math.round(Number(x.days) || 3), 1), 60)
       const base = a.next_follow_up && a.next_follow_up > on ? a.next_follow_up : on
