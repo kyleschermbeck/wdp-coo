@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, needsContact, type AccountRow, type Stage, type View } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
 import { CrmFunnel } from './CrmFunnel'
-import { Due, StagePill, api, fmtDay, typeLabel } from './shared'
+import { api, fmtDay } from './shared'
 
 // CRM list (A34): every account, filtered by view and type, with "Add prospect".
 // Since the Contacts merge it also holds every customer (from Shopify orders) and Klaviyo subscribers.
@@ -21,6 +21,73 @@ const VIEW_TABS: { key: Tab; label: string }[] = [
 interface ListOut { view: View; accounts: AccountRow[]; counts: { byStage: Record<Stage, number>; research: number; faire: number }; customers: { count: number; repeat: number; spent: number } }
 interface Sub { klaviyo_id: string; email: string; first_name: string | null; last_name: string | null; subscribed_at: string | null; lists: string | null }
 const usd = (n: number | null | undefined) => (n ?? 0).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+
+// What Kyle has to do next on an account, and how soon (Kyle, 2026-12-14: fewer tags, show what needs action).
+type Group = 'now' | 'first' | 'week' | 'later'
+const GROUPED: Tab[] = ['working', 'prospects', 'faire', 'all']
+const GROUPS: { key: Group; label: string; show: number }[] = [
+  { key: 'now', label: 'Do now', show: Infinity }, { key: 'first', label: 'First message ready', show: 6 },
+  { key: 'week', label: 'Coming up this week', show: 6 }, { key: 'later', label: 'Later or waiting', show: 0 },
+]
+
+function nextAction(a: AccountRow, today: string): { label: string; when: string; urgent: boolean; group: Group } {
+  const ready = !!(a.draft_text || a.ig_text)
+  if (a.stage === 'declined') return { label: a.decline_note ?? 'Declined', when: '', urgent: false, group: 'later' }
+  const days = a.next_follow_up ? Math.round((Date.parse(a.next_follow_up + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86400000) : null
+  if (days === null) {
+    if (a.stage === 'prospect' && ready) return { label: 'Send first message', when: '', urgent: false, group: 'first' }
+    if (ready) return { label: 'Send the message', when: '', urgent: false, group: 'first' }
+    return { label: a.needs_research ? 'Waiting on research' : a.stage === 'prospect' ? 'No message written yet' : 'Nothing scheduled', when: '', urgent: false, group: 'later' }
+  }
+  const note = a.follow_up_note ?? ''
+  const label = /reorder/i.test(note) ? 'Send reorder note'
+    : /check for a reply/i.test(note) ? 'Check for a reply'
+    : /follow-up \(day/i.test(note) ? (ready ? 'Send follow-up' : 'Follow up')
+    : /^reply and/i.test(note) ? 'Reply to them'
+    : /move to not now/i.test(note) ? 'Decide: move to Not now?'
+    : note.replace(/\s*\([^)]*\)/g, '') || 'Follow up'
+  const when = days < 0 ? `${-days} day${days === -1 ? '' : 's'} late` : days === 0 ? 'Today' : fmtDay(a.next_follow_up)
+  return { label, when, urgent: days <= 0, group: days <= 0 ? 'now' : days <= 7 ? 'week' : 'later' }
+}
+
+// The whole card opens the account (Kyle, 2026-12-05: cards, three across, to save room).
+function Card({ a, today }: { a: AccountRow; today: string }) {
+  const n = nextAction(a, today)
+  const about = [
+    STAGE_LABEL[a.stage] ?? a.stage, a.faire_customer ? 'Faire' : null,
+    a.city ? `${a.city}${a.region ? ', ' + a.region : ''}` : null,
+    a.stage !== 'declined' && needsContact(a) ? 'no contact info' : null,
+  ].filter(Boolean).join(' · ')
+  return (
+    <Link className="acard" href={`/crm/${a.id}`}>
+      <div className="t"><span className="nm">{a.name}</span></div>
+      <div className="act"><span className="clamp2">{n.label}</span>{n.when && <span className={n.urgent ? 'when on' : 'when'}>{n.when}</span>}</div>
+      <div className="s"><span className="tx">{about}</span></div>
+      {a.orders_count ? <div className="s"><span className="tx">{a.orders_count} order{a.orders_count === 1 ? '' : 's'} · {usd(a.total_spent)}{a.last_order_on ? ` · last ${fmtDay(a.last_order_on)}` : ''}</span></div> : null}
+    </Link>
+  )
+}
+
+function Groups({ accounts, today }: { accounts: AccountRow[]; today: string }) {
+  const [open, setOpen] = useState<Partial<Record<Group, boolean>>>({})
+  const tagged = accounts.map(a => ({ a, g: nextAction(a, today).group }))
+  return (
+    <>
+      {GROUPS.map(g => {
+        const list = tagged.filter(x => x.g === g.key)
+        if (!list.length) return g.key === 'now' ? <p className="empty" key={g.key}>Nothing is due today.</p> : null
+        const shown = open[g.key] ? list : list.slice(0, g.show)
+        return (
+          <section key={g.key}>
+            <h3 className="agroup">{g.label} <span className="muted">{list.length}</span></h3>
+            {shown.length > 0 && <div className="acards">{shown.map(x => <Card key={x.a.id} a={x.a} today={today} />)}</div>}
+            {shown.length < list.length && <p style={{ margin: '0 0 14px' }}><button type="button" className="linkbtn small" onClick={() => setOpen({ ...open, [g.key]: true })}>{list.length === 1 ? 'Show it' : `Show all ${list.length}`}</button></p>}
+          </section>
+        )
+      })}
+    </>
+  )
+}
 
 export function CrmList({ initialView, initialQ }: { initialView?: string; initialQ?: string }) {
   const [view, setView] = useState<Tab>(() => VIEW_TABS.some(v => v.key === initialView) || initialView === 'all' ? initialView as Tab : 'working')
@@ -126,24 +193,7 @@ export function CrmList({ initialView, initialQ }: { initialView?: string; initi
         <>
           {!data ? <p className="empty">Loading…</p> : data.accounts.length === 0 ? (
             <p className="empty">{view === 'research' ? 'Nothing waiting on research.' : view === 'declined' ? 'Nothing declined.' : view === 'customers' ? 'No orders linked yet. Press Refresh to pull orders from Shopify.' : view === 'faire' ? 'No Faire orders linked yet. Press Refresh to pull orders from Shopify.' : 'No accounts here yet.'}</p>
-          ) : <div className="acards">{data.accounts.map(a => (
-            // The whole card opens the account (Kyle, 2026-12-05: cards, three across, to save room).
-            <Link className="acard" href={`/crm/${a.id}`} key={a.id}>
-              <div className="t">
-                <span className="nm">{a.name}</span>
-                <StagePill stage={a.stage} />
-                {a.faire_customer ? <span className="pill prog">Ordered on Faire</span> : null}
-                {a.needs_research ? <span className="pill wait">Needs research</span> : null}
-                {a.draft_text || a.ig_text ? <span className="pill prog">{a.draft_text && a.ig_text ? 'Messages ready' : 'Message ready'}</span> : null}
-                {a.stage !== 'declined' && needsContact(a) ? <span className="pill todo">Needs contact info</span> : null}
-              </div>
-              <div className="s">
-                <span className="tx">{typeLabel(a.type)}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}{a.stage === 'declined' && a.decline_note ? ` · ${a.decline_note}` : ''}</span>
-              </div>
-              {a.orders_count ? <div className="s"><span className="tx">{a.orders_count} order{a.orders_count === 1 ? '' : 's'} · {usd(a.total_spent)}{a.last_order_on ? ` · last ${fmtDay(a.last_order_on)}` : ''}</span></div> : null}
-              {a.stage !== 'declined' && (a.next_follow_up || !a.orders_count) && <div className="s"><span className="tx clamp2"><Due a={a} today={today} /></span></div>}
-            </Link>
-          ))}</div>}
+          ) : GROUPED.includes(view) ? <Groups key={view} accounts={data.accounts} today={today} /> : <div className="acards">{data.accounts.map(a => <Card key={a.id} a={a} today={today} />)}</div>}
         </>
       )}
     </>

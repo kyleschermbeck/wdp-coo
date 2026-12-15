@@ -14,7 +14,7 @@ export function StageStrip({ a }: { a: Account }) {
   const at = (PATH as readonly string[]).indexOf(a.stage)
   return (
     <div>
-      <ol className="stages" aria-label="Stage">
+      <ol className="stagebar" aria-label="Stage">
         {PATH.map((s, i) => (
           <li key={s} className={at < 0 ? '' : i < at ? 'done' : i === at ? 'cur' : ''} aria-current={i === at ? 'step' : undefined}>{STAGE_LABEL[s]}</li>
         ))}
