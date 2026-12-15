@@ -105,7 +105,7 @@ export function CrmAccount({ id }: { id: number }) {
             <h3 className="card-h"><span>Log</span><span className="card-a">{d.log.length}</span></h3>
             <LogForm onAdd={b => doAct({ action: 'log', ...b })} today={today} />
             {d.log.length === 0 ? <p className="empty">Nothing logged yet.</p> : d.log.map(l => (
-              <LogRow key={l.id} l={l} byName={who(l.by)} onSave={(note, on) => doAct({ action: 'edit_log', log_id: l.id, note, on })} />
+              <LogRow key={l.id} l={l} byName={who(l.by)} onSave={(note, on) => doAct({ action: 'edit_log', log_id: l.id, note, on })} onDelete={() => doAct({ action: 'delete_log', log_id: l.id })} />
             ))}
           </section>
         </div>
@@ -223,8 +223,9 @@ function EditDetails({ a, onSave }: { a: Account; onSave: (b: Record<string, unk
   )
 }
 
-function LogRow({ l, byName, onSave }: { l: LogEntry; byName: string; onSave: (note: string, on: string) => Promise<void> }) {
+function LogRow({ l, byName, onSave, onDelete }: { l: LogEntry; byName: string; onSave: (note: string, on: string) => Promise<void>; onDelete: () => Promise<void> }) {
   const [editing, setEditing] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [note, setNote] = useState(l.summary)
   const [on, setOn] = useState(l.occurred_on)
   const [busy, setBusy] = useState(false)
@@ -233,7 +234,13 @@ function LogRow({ l, byName, onSave }: { l: LogEntry; byName: string; onSave: (n
       <div className="ev">
         <span className="tm">{fmtDay(l.occurred_on)}</span>
         <span className="tx"><b>{LOG_LABEL[l.kind] ?? l.kind}</b> · {l.summary} <span className="muted small">({byName}{l.edited_at ? ', edited' : ''})</span>{' '}
-          <button type="button" className="linkbtn small" onClick={() => { setNote(l.summary); setOn(l.occurred_on); setEditing(true) }}>Edit</button></span>
+          <button type="button" className="linkbtn small" onClick={() => { setNote(l.summary); setOn(l.occurred_on); setEditing(true) }}>Edit</button>{' '}
+          {l.kind !== 'order' && (confirming ? (
+            <span className="small">Delete this entry?{' '}
+              <button type="button" className="linkbtn small" disabled={busy} onClick={async () => { setBusy(true); try { await onDelete() } finally { setBusy(false); setConfirming(false) } }}>{busy ? 'Deleting' : 'Yes, delete'}</button>{' '}
+              <button type="button" className="linkbtn small" onClick={() => setConfirming(false)}>Keep</button>
+            </span>
+          ) : <button type="button" className="linkbtn small" onClick={() => setConfirming(true)}>Delete</button>)}</span>
       </div>
     )
   }

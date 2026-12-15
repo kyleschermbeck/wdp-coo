@@ -408,7 +408,7 @@ export async function updateDetails(db: Client, id: number, p: ProspectIn & { na
   await setFields(db, id, f)
 }
 
-export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'no_reply', 'decline', 'log', 'edit_log', 'add_person', 'remove_person', 'stage', 'draft', 'clear_draft'] as const
+export const ACTIONS = ['sent', 'replied', 'visited', 'not_now', 'snooze', 'no_reply', 'decline', 'log', 'edit_log', 'delete_log', 'add_person', 'remove_person', 'stage', 'draft', 'clear_draft'] as const
 export type ActionName = typeof ACTIONS[number]
 export interface ActionIn {
   action?: string; on?: string; note?: string; reason?: string; how?: string; kind?: string; stage?: string; days?: number
@@ -584,6 +584,16 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
       if (!row) throw new CrmError('That log entry was not found', 404)
       const day = x.on && isDay(x.on) ? x.on : null
       await db.execute({ sql: `UPDATE crm_log SET summary = ?, occurred_on = COALESCE(?, occurred_on), edited_at = datetime('now') WHERE id = ?`, args: [text, day, Number(row.id)] })
+      break
+    }
+    case 'delete_log': {
+      // Kyle removes a wrong or duplicate entry (Kyle, 2026-12-14). Only the entry goes: stage and dates stay as they are.
+      // Order entries stay, because they come from Shopify and place shops on the Faire customers tab.
+      if (by !== 'kyle') throw new CrmError('Only Kyle can delete log entries', 403)
+      const row = (await db.execute({ sql: `SELECT id, kind FROM crm_log WHERE id = ? AND account_id = ?`, args: [Number(x.log_id) || 0, id] })).rows[0]
+      if (!row) throw new CrmError('That log entry was not found', 404)
+      if (String(row.kind) === 'order') throw new CrmError('Order entries come from Shopify and cannot be deleted')
+      await db.execute({ sql: `DELETE FROM crm_log WHERE id = ?`, args: [Number(row.id)] })
       break
     }
     case 'add_person':
