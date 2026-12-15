@@ -5,9 +5,10 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { AGENT_NAME as FIRST, LOG_KINDS, LOG_LABEL, STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, needsContact, type Account, type LogEntry, type Person } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
-import { Due, QuickActions, StagePill, SuggestedMessage, act, api, fmtDay, typeLabel } from './shared'
+import { StageStrip, Timeline } from './Journey'
+import { QuickActions, StagePill, SuggestedMessage, act, api, fmtDay, typeLabel } from './shared'
 
-// One account (A34): next step, why, contact details, people and the full conversation log.
+// One account (A34): the conversation as a timeline (past, now, planned), then contact details, why and people.
 
 interface OrderOut { shopify_id: string; order_number: number | null; created_at: string; total: number | null; financial_status: string | null; fulfillment_status: string | null; faire: boolean; items: { title: string; quantity: number }[] }
 interface Totals { orders: number; spent: number; avg: number; units: number; first: string | null; last: string | null }
@@ -70,24 +71,38 @@ export function CrmAccount({ id }: { id: number }) {
 
       <div className="cols">
         <div>
-          {a.stage !== 'declined' && (
-            <section className="card">
-              <h3 className="card-h"><span>Next step</span></h3>
-              <div><Due a={a} today={today} /></div>
+          <section className="card">
+            <h3 className="card-h"><span>Conversation</span><span className="card-a">{d.log.length} so far</span></h3>
+            <StageStrip a={a} />
+            <Timeline a={a} log={d.log} today={today} renderEntry={l => (
+              <LogRow l={l} byName={who(l.by)} onSave={(note, on) => doAct({ action: 'edit_log', log_id: l.id, note, on })} onDelete={() => doAct({ action: 'delete_log', log_id: l.id })} />
+            )}>
               <SuggestedMessage key={`${a.draft_on}|${a.draft_text}`} a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
               <SuggestedMessage key={`ig|${a.ig_on}|${a.ig_text}`} slot="instagram" a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
-              <QueuedFollowUps a={a} />
               <QuickActions a={a} onDone={load} hideSent={!!a.draft_text || !!a.ig_text} />
-              <FollowUpEdit key={`${a.next_follow_up}|${a.follow_up_note}`} a={a} onSave={patch} />
-              <div className="frm row">
-                <label>Stage
-                  <select className="inp" value={a.stage} onChange={e => doAct({ action: 'stage', stage: e.target.value })}>
-                    {STAGES.filter(s => s !== 'declined').map(s => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
-                  </select>
-                </label>
-              </div>
-            </section>
-          )}
+              <details className="tl-more">
+                <summary className="small muted">Change the date or stage</summary>
+                <FollowUpEdit key={`${a.next_follow_up}|${a.follow_up_note}`} a={a} onSave={patch} />
+                <div className="frm row">
+                  <label>Stage
+                    <select className="inp" value={a.stage} onChange={e => doAct({ action: 'stage', stage: e.target.value })}>
+                      {STAGES.filter(s => s !== 'declined').map(s => <option key={s} value={s}>{STAGE_LABEL[s]}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </details>
+            </Timeline>
+            <details className="tl-more">
+              <summary className="small muted">Add something that happened</summary>
+              <LogForm onAdd={b => doAct({ action: 'log', ...b })} today={today} />
+            </details>
+          </section>
+        </div>
+
+        <div>
+          {d.orders && d.orders.length > 0 && d.totals && <Orders orders={d.orders} totals={d.totals} />}
+
+          <ContactCard key={`${a.website}|${a.instagram}|${a.email}|${a.phone}`} a={a} onSave={patch} />
 
           <section className="card">
             <h3 className="card-h"><span>Why this account</span><button className="btn sm" onClick={() => setEditing(!editing)}>{editing ? 'Close' : 'Edit details'}</button></h3>
@@ -100,20 +115,6 @@ export function CrmAccount({ id }: { id: number }) {
               </>
             )}
           </section>
-
-          <section className="card">
-            <h3 className="card-h"><span>Log</span><span className="card-a">{d.log.length}</span></h3>
-            <LogForm onAdd={b => doAct({ action: 'log', ...b })} today={today} />
-            {d.log.length === 0 ? <p className="empty">Nothing logged yet.</p> : d.log.map(l => (
-              <LogRow key={l.id} l={l} byName={who(l.by)} onSave={(note, on) => doAct({ action: 'edit_log', log_id: l.id, note, on })} onDelete={() => doAct({ action: 'delete_log', log_id: l.id })} />
-            ))}
-          </section>
-        </div>
-
-        <div>
-          {d.orders && d.orders.length > 0 && d.totals && <Orders orders={d.orders} totals={d.totals} />}
-
-          <ContactCard key={`${a.website}|${a.instagram}|${a.email}|${a.phone}`} a={a} onSave={patch} />
 
           <section className="card">
             <h3 className="card-h"><span>People</span><span className="card-a">{d.people.length}</span></h3>
@@ -226,6 +227,8 @@ function EditDetails({ a, onSave }: { a: Account; onSave: (b: Record<string, unk
 function LogRow({ l, byName, onSave, onDelete }: { l: LogEntry; byName: string; onSave: (note: string, on: string) => Promise<void>; onDelete: () => Promise<void> }) {
   const [editing, setEditing] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [open, setOpen] = useState(false)
+  const long = l.summary.length > 140 || l.summary.includes('\n')
   const [note, setNote] = useState(l.summary)
   const [on, setOn] = useState(l.occurred_on)
   const [busy, setBusy] = useState(false)
@@ -233,7 +236,9 @@ function LogRow({ l, byName, onSave, onDelete }: { l: LogEntry; byName: string; 
     return (
       <div className="ev">
         <span className="tm">{fmtDay(l.occurred_on)}</span>
-        <span className="tx"><b>{LOG_LABEL[l.kind] ?? l.kind}</b> · {l.summary} <span className="muted small">({byName}{l.edited_at ? ', edited' : ''})</span>{' '}
+        <span className="tx"><b>{LOG_LABEL[l.kind] ?? l.kind}</b> <span className="muted small">({byName}{l.edited_at ? ', edited' : ''})</span>
+          <span className={long && !open ? 'clamp2' : undefined} style={{ display: long && !open ? undefined : 'block', whiteSpace: long && open ? 'pre-wrap' : undefined }}>{l.summary}</span>
+          {long && <><button type="button" className="linkbtn small" onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>{' '}</>}
           <button type="button" className="linkbtn small" onClick={() => { setNote(l.summary); setOn(l.occurred_on); setEditing(true) }}>Edit</button>{' '}
           {l.kind !== 'order' && (confirming ? (
             <span className="small">Delete this entry?{' '}
@@ -289,23 +294,6 @@ function PersonForm({ onAdd }: { onAdd: (p: Record<string, string>) => Promise<v
       <label>Instagram<input className="inp" value={p.instagram} onChange={e => setP({ ...p, instagram: e.target.value })} /></label>
       <div className="acts"><button className="btn sm dark">Add</button><button type="button" className="btn sm" onClick={() => setOpen(false)}>Cancel</button></div>
     </form>
-  )
-}
-
-const QUEUE: { k: 'fu_email_1' | 'fu_email_2' | 'fu_ig_1' | 'fu_ig_2'; label: string }[] = [
-  { k: 'fu_email_1', label: 'Email follow-up, day 5' }, { k: 'fu_email_2', label: 'Email follow-up, day 12' },
-  { k: 'fu_ig_1', label: 'Instagram follow-up, day 5' }, { k: 'fu_ig_2', label: 'Instagram follow-up, day 12' },
-]
-
-// The pre-written follow-ups waiting behind the first message. Tapping "I sent it" on a message moves its channel's next one into the message slot above.
-function QueuedFollowUps({ a }: { a: Account }) {
-  const q = QUEUE.filter(x => a[x.k])
-  if (!q.length) return null
-  return (
-    <details className="draft-q">
-      <summary className="small muted">{q.length} pre-written follow-up{q.length === 1 ? '' : 's'} queued. They appear here when you send the message before them, and clear if the shop replies or orders.</summary>
-      {q.map(x => <div key={x.k}><b className="small">{x.label}</b><p className="small" style={{ whiteSpace: 'pre-wrap', margin: '2px 0 8px' }}>{a[x.k]}</p></div>)}
-    </details>
   )
 }
 
