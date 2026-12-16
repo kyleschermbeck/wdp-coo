@@ -528,10 +528,20 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
       if (chan) await promoteFollowUp(db, id, chan, a.draft_subject)
       break
     }
-    case 'replied':
-      await addLog(db, id, HOW[x.how ?? ''] ?? 'email', note ?? 'They replied.', by, on)
+    case 'replied': {
+      // The buttons do not say how they replied, so the entry is a plain note that starts "They replied." and keeps what Kyle
+      // typed (Kyle, 2026-12-15: it was being filed as an email). A channel is used only when the caller names one.
+      const how = HOW[x.how ?? '']
+      await addLog(db, id, how ?? 'note', how ? note ?? 'They replied.' : note ? `They replied. ${note}` : 'They replied.', by, on)
       if (!['first_order', 'repeat'].includes(a.stage)) await changeStage(db, id, 'replied', by, { on })
+      else {
+        // A customer who replied is in conversation, so the "check for a reply" nudge is done. The next prompt is the reorder
+        // note, counted from the reply (Kyle can change the date on the account page, for example when they ask for a reminder).
+        const f = followUpForStage('repeat', on, a.kind)
+        await setFields(db, id, { next_follow_up: f.next_follow_up, follow_up_note: f.next_follow_up ? 'Reorder note (30 days after they replied)' : null, follow_up_step: 0 })
+      }
       break
+    }
     case 'visited':
       await addLog(db, id, 'visit', note ?? 'Visited with a sample.', by, on)
       if (!['first_order', 'repeat'].includes(a.stage)) await changeStage(db, id, 'sample_visit', by, { on })
