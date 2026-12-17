@@ -138,7 +138,13 @@ export async function syncOrdersToCrm(db: Client): Promise<{ linked: number; acc
     } else if (f.stage) {
       f.next_follow_up = null; f.follow_up_note = null; f.follow_up_step = 0
     }
-    if (f.stage) await dropFollowUps(db, id)
+    // A suggested message written before this order is out of date (Kyle, 2026-12-16: a shop reordered and still
+    // showed the old "since October" reorder note). Clear it, and any queued follow-ups that went with it.
+    const stale = !!a.draft_on && a.draft_on <= last
+    const staleIg = !!a.ig_on && a.ig_on <= last
+    if (stale) Object.assign(f, { draft_text: null, draft_subject: null, draft_channel: null, draft_why: null, draft_by: null, draft_on: null })
+    if (staleIg) Object.assign(f, { ig_text: null, ig_why: null, ig_by: null, ig_on: null })
+    if (f.stage || stale || staleIg) await dropFollowUps(db, id)
     const keys = Object.keys(f)
     if (keys.length) await db.execute({ sql: `UPDATE crm_accounts SET ${keys.map(k => `${k} = ?`).join(', ')}, updated_at = datetime('now') WHERE id = ?`, args: [...keys.map(k => f[k]), id] })
   }
