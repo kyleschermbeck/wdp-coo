@@ -10,13 +10,14 @@ import { Due, QuickActions, StagePill, SuggestedMessage, api } from './shared'
 type Row = Account & { last_summary: string | null; last_kind: LogKind | null }
 interface Out { today: string; due: Row[]; research: number }
 
-export function FollowUpsCard() {
+export function FollowUpsCard({ onCount }: { onCount?: (n: number) => void }) {
   const [d, setD] = useState<Out | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const load = useCallback(async () => {
     try { setD(await api<Out>('/api/crm/follow-ups')); setErr(null) } catch (e) { setErr((e as Error).message) }
   }, [])
   useEffect(() => { load() }, [load])
+  useEffect(() => { if (d) onCount?.(d.due.length) }, [d, onCount])
   useEffect(() => { window.addEventListener('crm-changed', load); return () => window.removeEventListener('crm-changed', load) }, [load])
   return (
     <section className="card">
