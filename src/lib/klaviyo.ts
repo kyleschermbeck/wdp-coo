@@ -57,8 +57,11 @@ export async function getKlaviyoConfig(db: Client): Promise<KlaviyoConfig | null
 
 // ─── Fetch helper ─────────────────────────────────────────────────────────────
 
+// KLAVIYO_API_BASE exists only so tests can point at a local stand-in. Production uses Klaviyo's own address.
+const KLAVIYO_API = process.env.KLAVIYO_API_BASE || 'https://a.klaviyo.com/api'
+
 function klaviyoFetch(apiKey: string, path: string, options: RequestInit = {}) {
-  return fetch(`https://a.klaviyo.com/api${path}`, {
+  return fetch(`${KLAVIYO_API}${path}`, {
     ...options,
     headers: {
       'Authorization': `Klaviyo-API-Key ${apiKey}`,
@@ -518,4 +521,32 @@ export async function syncKlaviyoData(db: Client): Promise<KlaviyoSyncResult> {
     account_name: account.name,
     synced_at: now,
   }
+}
+
+
+// ─── Templates (Studio) ───────────────────────────────────────────────────────
+// Creates or updates a DRAFT TEMPLATE in Klaviyo's template library. A template is not a campaign and is never
+// sent. Kyle opens it in Klaviyo, attaches it to a campaign and sends it himself.
+
+export async function pushKlaviyoTemplate(
+  apiKey: string,
+  params: { name: string; html: string; text?: string; existingId?: string | null }
+): Promise<{ template_id: string; updated: boolean }> {
+  const attributes = { name: params.name, editor_type: 'CODE', html: params.html, text: params.text ?? '' }
+  if (params.existingId) {
+    const res = await klaviyoFetch(apiKey, `/templates/${params.existingId}/`, {
+      method: 'PATCH',
+      body: JSON.stringify({ data: { type: 'template', id: params.existingId, attributes: { name: params.name, html: params.html, text: params.text ?? '' } } }),
+    })
+    if (res.ok) return { template_id: params.existingId, updated: true }
+    // The template was deleted in Klaviyo: fall through and make a fresh one.
+    if (res.status !== 404) throw new Error(`Klaviyo refused the template update (${res.status}): ${(await res.text()).slice(0, 300)}`)
+  }
+  const res = await klaviyoFetch(apiKey, '/templates/', {
+    method: 'POST',
+    body: JSON.stringify({ data: { type: 'template', attributes } }),
+  })
+  if (!res.ok) throw new Error(`Klaviyo refused the template (${res.status}): ${(await res.text()).slice(0, 300)}`)
+  const data = await res.json() as { data: { id: string } }
+  return { template_id: data.data.id, updated: false }
 }

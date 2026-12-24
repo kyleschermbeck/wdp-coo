@@ -338,6 +338,26 @@ async function runMigrations(db: Client) {
     shopify_product_id TEXT NOT NULL UNIQUE,
     reorder_threshold INTEGER NOT NULL DEFAULT 12
   )`)
+  // Studio: saved email drafts (blocks as JSON) and links to Canva designs
+  await tryExec(db, `CREATE TABLE IF NOT EXISTS studio_emails (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    preheader TEXT NOT NULL DEFAULT '',
+    blocks TEXT NOT NULL DEFAULT '[]',
+    klaviyo_template_id TEXT,
+    klaviyo_pushed_at TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`)
+  await tryExec(db, `CREATE TABLE IF NOT EXISTS studio_designs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'Other',
+    notes TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`)
   await tryExec(db, `CREATE TABLE IF NOT EXISTS klaviyo_config (
     id INTEGER PRIMARY KEY,
     api_key TEXT NOT NULL,

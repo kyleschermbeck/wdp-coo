@@ -1,0 +1,41 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { getDb } from '@/lib/db'
+import { getKlaviyoConfig, pushKlaviyoTemplate } from '@/lib/klaviyo'
+import { brandCheck, renderEmail, renderText, type EmailBlock } from '@/lib/studioEmail'
+
+// Pushes one Studio email to Klaviyo as a DRAFT TEMPLATE. Nothing is sent and no campaign is created.
+// Kyle has to say so: the request must carry confirm: true (the button asks first).
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params
+  const body = await req.json().catch(() => ({})) as { confirm?: boolean }
+  if (body.confirm !== true) return NextResponse.json({ error: 'Confirmation required. This creates a draft template in Klaviyo. It sends nothing.' }, { status: 400 })
+
+  const db = await getDb()
+  const config = await getKlaviyoConfig(db)
+  if (!config?.api_key) return NextResponse.json({ error: 'Klaviyo is not connected. Connect it in Settings first.' }, { status: 400 })
+
+  const row = (await db.execute({ sql: `SELECT * FROM studio_emails WHERE id = ?`, args: [Number(id)] })).rows[0] as unknown as
+    { id: number; name: string; subject: string; preheader: string; blocks: string; klaviyo_template_id: string | null } | undefined
+  if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+
+  let blocks: EmailBlock[] = []
+  try { blocks = JSON.parse(row.blocks) } catch { return NextResponse.json({ error: 'This draft is damaged.' }, { status: 400 }) }
+  const meta = { subject: row.subject, preheader: row.preheader }
+
+  // Never push an email that is missing its footer: Klaviyo needs the unsubscribe link.
+  if (!blocks.some(b => b.type === 'footer')) return NextResponse.json({ error: 'Add the footer block first. It holds the unsubscribe link.' }, { status: 400 })
+  const fixes = brandCheck(blocks, meta).filter(i => i.level === 'fix')
+
+  try {
+    const result = await pushKlaviyoTemplate(config.api_key, {
+      name: `[Studio] ${row.name}`,
+      html: renderEmail(blocks, meta),
+      text: renderText(blocks, meta),
+      existingId: row.klaviyo_template_id,
+    })
+    await db.execute({ sql: `UPDATE studio_emails SET klaviyo_template_id = ?, klaviyo_pushed_at = datetime('now') WHERE id = ?`, args: [result.template_id, Number(id)] })
+    return NextResponse.json({ ok: true, ...result, warnings: fixes.map(f => f.text) })
+  } catch (err) {
+    return NextResponse.json({ error: (err as Error).message }, { status: 502 })
+  }
+}
