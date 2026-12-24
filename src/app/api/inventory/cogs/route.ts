@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { inRange, rangeFromParams } from '@/lib/dateRange'
+import { leftOutReason, type OrderRulesRow } from '@/lib/orderRules'
 import { getDb } from '@/lib/db'
 import type { Client } from '@libsql/client'
 
@@ -93,13 +94,17 @@ export async function GET(req: NextRequest) {
   const jarsMap = await buildJarsMap(db)
   const costedProductCount = costMap.size
 
-  // Orders in the date range (Eastern days, inclusive)
-  const orders = ((await db.execute({sql: `
-    SELECT line_items, created_at
+  // Orders in the date range (Eastern days, inclusive). Same rules as the rest of the Money page
+  // (orderRules.ts): test, refunded and cancelled orders are left out. Samples are real product given
+  // away, so their cost is returned apart (sampleCogs) instead of inside the sales COGS.
+  const allOrders = ((await db.execute({sql: `
+    SELECT order_number, order_name, financial_status, fulfillment_status, discount_codes, note_attributes,
+           subtotal_price, current_subtotal_price, total_price, current_total_price, line_items, created_at
     FROM shopify_orders
-    WHERE financial_status NOT IN ('voided', 'refunded')
-  `, args: []})).rows as unknown as Array<{ line_items: string; created_at: string }>)
+  `, args: []})).rows as unknown as Array<OrderRulesRow & { line_items: string; created_at: string }>)
     .filter(o => inRange(String(o.created_at), range))
+  const orders = allOrders.filter(o => leftOutReason(o) === null)
+  const sampleOrders = allOrders.filter(o => leftOutReason(o) === 'sample')
 
   // Title lookup
   const titles = (await db.execute({sql: `SELECT shopify_id, title FROM shopify_products`, args: []})).rows as unknown as Array<{ shopify_id: string; title: string }>
@@ -148,6 +153,21 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // Samples: product given away. Counted as a cost on its own line, not as sales COGS or units sold.
+  let sampleCogs = 0
+  let sampleJars = 0
+  for (const order of sampleOrders) {
+    let items: LineItem[] = []
+    try { items = JSON.parse(order.line_items) as LineItem[] } catch { continue }
+    for (const item of items) {
+      const pid = item.product_id != null ? String(item.product_id) : null
+      if (!pid) continue
+      sampleJars += (jarsMap.get(pid) ?? 1) * item.quantity
+      const c = costMap.get(pid)
+      if (c != null) sampleCogs += c * item.quantity
+    }
+  }
+
   const breakdown = Array.from(breakdownMap.values()).sort((a, b) => b.totalCogs - a.totalCogs)
 
   return NextResponse.json({
@@ -155,6 +175,9 @@ export async function GET(req: NextRequest) {
     unitsSold: totalUnitsSold,
     totalUnitsOrdered,
     totalJars,
+    sampleCogs,
+    sampleJars,
+    sampleOrders: sampleOrders.length,
     costedProductCount,
     breakdown,
   })

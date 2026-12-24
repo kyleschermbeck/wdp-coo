@@ -2,6 +2,7 @@ import type { Client } from '@libsql/client'
 import { inRange, type DateRange } from './dateRange'
 import { computeOrderMargin, loadMarginContext, type MarginOrderRow } from './orderMargin'
 import { DIRECT_PER_JAR, WHOLESALE_STEPS } from './givingRates'
+import { leftOutReason } from './orderRules'
 
 // Giving (1 Million Jars) for the Money page. Read only: it scores stored orders.
 //
@@ -11,7 +12,7 @@ import { DIRECT_PER_JAR, WHOLESALE_STEPS } from './givingRates'
 //   Central and Eastern NC.
 // - Wholesale (Faire and direct wholesale): 25 cents a jar, 50 cents from 2027-01-01 (givingRates.ts).
 //   Wholesale buyers cannot choose a cause yet, so the money is split evenly across WHOLESALE_CAUSES.
-// - Left out, like the margin summary: refunded or voided, cancelled, test orders and samples.
+// - Left out, with the same rules as the rest of the Money page (orderRules.ts): refunded or voided, cancelled, test orders and samples.
 
 export { DIRECT_PER_JAR }
 export const DEFAULT_CAUSE = 'Food Bank of Central and Eastern NC'
@@ -24,7 +25,6 @@ export const CAUSES = [
 ]
 export const WHOLESALE_CAUSES = CAUSES
 
-const TEST_ORDER_NUMBERS = new Set([1053])
 const r2 = (n: number) => Math.round(n * 100) / 100
 const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '')
 const KNOWN = new Map(CAUSES.map(c => [key(c), c]))
@@ -57,18 +57,13 @@ export async function givingSummary(db: Client, range: DateRange): Promise<Givin
   const directByCause = new Map<string, number>()
   for (const o of rows) {
     if (!inRange(o.created_at, range)) continue
-    const name = o.order_name || `#${o.order_number}`
-    const status = String(o.financial_status ?? '').toLowerCase()
-    let attrs: { name: string; value: string }[] = []
-    try { attrs = o.note_attributes ? JSON.parse(o.note_attributes) : [] } catch { /* empty */ }
-    const store = attrs.find(a => a.name === 'Store name')?.value ?? ''
-    if (TEST_ORDER_NUMBERS.has(Number(o.order_number)) || /test/i.test(name) || /faire test store/i.test(store)) continue
-    if (status === 'refunded' || status === 'voided') continue
-    if (String(o.fulfillment_status ?? '') === 'restocked') continue
+    if (leftOutReason(o)) continue
 
     const m = await computeOrderMargin(db, o, ctx)
-    if (m.tags.includes('samples') || m.jars <= 0) continue
+    if (m.jars <= 0) continue
     if (m.channel === 'Direct site') {
+      let attrs: { name: string; value: string }[] = []
+      try { attrs = o.note_attributes ? JSON.parse(o.note_attributes) : [] } catch { /* empty */ }
       const cause = normalizeCause(attrs.find(a => a.name.toLowerCase() === '1mj cause')?.value)
       direct.orders++
       direct.jars += m.jars

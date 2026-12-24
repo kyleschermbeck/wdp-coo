@@ -64,6 +64,18 @@ function Body({ s, onOpenOrder }: { s: MarginSummary; onOpenOrder?: (id: string)
         ))}
       </div>
 
+      {(s.samples.orders > 0 || s.excluded.length > 0) && (
+        <p style={{ fontSize: 11.5, color: MUTED, margin: 0, ...FONT }}>
+          {s.totals.orders} orders counted. Left out: {[
+            s.samples.orders ? `${s.samples.orders} ${s.samples.orders === 1 ? 'sample' : 'samples'}` : '',
+            ...(['test order', 'refunded', 'voided', 'cancelled'] as const).map(r => {
+              const n = s.excluded.filter(e => e.reason === r).length
+              return n ? `${n} ${r === 'test order' ? 'test' : r === 'cancelled' ? 'cancelled' : n === 1 ? 'refund' : 'refunds'}` : ''
+            }),
+          ].filter(Boolean).join(', ')}.
+        </p>
+      )}
+
       {/* By order type */}
       <div>
         <p style={{ ...LABEL, marginBottom: 6 }}>By order type</p>

@@ -1,5 +1,6 @@
 import type { Client } from '@libsql/client'
 import { inRange, type DateRange } from './dateRange'
+import { leftOutReason } from './orderRules'
 import { computeOrderMargin, loadMarginContext, type Channel, type MarginOrderRow } from './orderMargin'
 
 // Margin per order summary for the Money page (A16 step 2; margin now includes 1 Million Jars giving, 2026-12-23; spec in wdp-c-suite
@@ -45,7 +46,6 @@ export interface MarginSummary {
   estimates: number
 }
 
-const TEST_ORDER_NUMBERS = new Set([1053])
 const r2 = (n: number) => Math.round(n * 100) / 100
 const CHANNEL_ORDER: Channel[] = ['Direct site', 'Faire marketplace', 'Faire referred', 'Faire', 'Direct wholesale']
 
@@ -70,13 +70,11 @@ export async function marginSummary(db: Client, range: DateRange): Promise<Margi
   for (const o of rows) {
     if (!inRange(o.created_at, range)) continue
     const name = o.order_name || `#${o.order_number}`
-    const status = String(o.financial_status ?? '').toLowerCase()
-    let attrs: { name: string; value: string }[] = []
-    try { attrs = o.note_attributes ? JSON.parse(o.note_attributes) : [] } catch { /* empty */ }
-    const store = attrs.find(a => a.name === 'Store name')?.value ?? ''
-    if (TEST_ORDER_NUMBERS.has(Number(o.order_number)) || /test/i.test(name) || /faire test store/i.test(store)) { excluded.push({ name, reason: 'test order' }); continue }
-    if (status === 'refunded' || status === 'voided') { excluded.push({ name, reason: status }); continue }
-    if (String(o.fulfillment_status ?? '') === 'restocked') { excluded.push({ name, reason: 'cancelled' }); continue }
+    const reason = leftOutReason(o)
+    if (reason && reason !== 'sample') {
+      excluded.push({ name, reason: reason === 'test' ? 'test order' : reason === 'refunded' ? String(o.financial_status ?? 'refunded').toLowerCase() : 'cancelled' })
+      continue
+    }
 
     const m = await computeOrderMargin(db, o, ctx)
     if (m.tags.includes('samples')) { labelOnSamples += m.labelCost; samples.orders++; samples.jars += m.jars; samples.cost += m.productCost; continue }

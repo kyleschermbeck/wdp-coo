@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { MarginSection } from '@/components/MarginSection'
 import { GivingSection } from '@/components/GivingSection'
 import type { GivingSummary } from '@/lib/giving'
+import { countLeftOut, leftOutReason, leftOutText } from '@/lib/orderRules'
 import { OrderMarginPanel } from '@/components/OrderMarginPanel'
 import { OrderName, refreshOrderNames } from '@/components/OrderName'
 import { cn } from '@/lib/utils'
@@ -34,6 +35,11 @@ interface OrderRow {
   line_items: string
   created_at: string
   processed_at: string | null
+  // Also on the order rows from the API; used by the shared order rules (lib/orderRules.ts)
+  order_name?: string | null
+  note_attributes?: string | null
+  current_subtotal_price?: number | null
+  current_total_price?: number | null
 }
 
 interface LineItem {
@@ -114,7 +120,10 @@ function computeStats(orders: OrderRow[]) {
   // Effective shipping = what the customer actually paid after shipping discounts
   const totalShipping = total - subtotal - totalTax
 
-  return { total, subtotal, totalDiscounts, totalShipping, totalTax, count, avg, grossSales }
+  // Partial refunds: the order stays, and what was refunded comes off net sales
+  const refunds = orders.reduce((s, o) => s + Math.max(0, (o.subtotal_price ?? 0) - (o.current_subtotal_price ?? o.subtotal_price ?? 0)), 0)
+
+  return { total, subtotal, totalDiscounts, totalShipping, totalTax, count, avg, grossSales, refunds }
 }
 
 function computeProductRevenue(orders: OrderRow[]): ProductRevenue[] {
@@ -702,6 +711,7 @@ export default function FinancialsPage() {
   const [cogsUnitsSold, setCogsUnitsSold] = useState(0)
   const [totalUnitsOrdered, setTotalUnitsOrdered] = useState(0)
   const [totalJars, setTotalJars] = useState(0)
+  const [sampleCogs, setSampleCogs] = useState(0)
   const [giving, setGiving] = useState<GivingSummary | null | undefined>(undefined)
   const [costedProductCount, setCostedProductCount] = useState(0)
   const [cogsBreakdown, setCogsBreakdown] = useState<CogsBreakdownItem[]>([])
@@ -738,6 +748,7 @@ export default function FinancialsPage() {
       unitsSold: number
       totalUnitsOrdered: number
       totalJars: number
+      sampleCogs?: number
       costedProductCount: number
       breakdown: CogsBreakdownItem[]
     }
@@ -745,6 +756,7 @@ export default function FinancialsPage() {
     setCogsUnitsSold(cogsData.unitsSold)
     setTotalUnitsOrdered(cogsData.totalUnitsOrdered)
     setTotalJars(cogsData.totalJars)
+    setSampleCogs(cogsData.sampleCogs ?? 0)
     setCostedProductCount(cogsData.costedProductCount)
     setCogsBreakdown(cogsData.breakdown ?? [])
   }
@@ -823,10 +835,13 @@ export default function FinancialsPage() {
     )
   }
 
-  const current = computeStats(orders)
-  const prev = computeStats(prevOrders)
+  // The numbers below count real sales only: test, refunded, cancelled and sample orders are left out (lib/orderRules.ts)
+  const countable = orders.filter(o => !leftOutReason(o))
+  const leftOut = countLeftOut(orders)
+  const current = computeStats(countable)
+  const prev = computeStats(prevOrders.filter(o => !leftOutReason(o)))
   const revTrend = prev.total > 0 ? ((current.total - prev.total) / prev.total) * 100 : 0
-  const productRevenue = computeProductRevenue(orders)
+  const productRevenue = computeProductRevenue(countable)
 
   return (
     <div className="page-wrap" style={{ maxWidth: 1240 }}>
@@ -931,9 +946,9 @@ export default function FinancialsPage() {
               {/* KPI row */}
               {(() => {
                 const grossSales = current.grossSales   // sum of line_item prices, matches Shopify
-                const netSales = current.subtotal
+                const netSales = current.subtotal - current.refunds
                 const oneMJ = giving?.total ?? 0
-                const grossProfit = netSales - (actualCogs ?? 0) - oneMJ
+                const grossProfit = netSales - (actualCogs ?? 0) - sampleCogs - oneMJ
                 const grossMarginPct = netSales > 0 ? (grossProfit / netSales) * 100 : 0
                 const prevGrossSales = prev.subtotal + prev.totalDiscounts
                 const revTrendPct = prevGrossSales > 0 ? ((grossSales - prevGrossSales) / prevGrossSales) * 100 : 0
@@ -941,6 +956,7 @@ export default function FinancialsPage() {
                   <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                     <KpiCard
                       label="Gross Sales"
+                      sub="before discounts"
                       value={formatCurrency(grossSales)}
                       trend={prevGrossSales > 0 ? { pct: revTrendPct } : undefined}
                       accent="green"
@@ -957,7 +973,7 @@ export default function FinancialsPage() {
                     <KpiCard
                       label="Gross Margin"
                       value={actualCogs != null ? `${grossMarginPct.toFixed(1)}%` : '—'}
-                      sub="after COGS & 1MJ"
+                      sub="after COGS, samples & 1MJ"
                       accent="green"
                     />
                     <KpiCard
@@ -973,15 +989,21 @@ export default function FinancialsPage() {
                 )
               })()}
 
+              {leftOut.total > 0 && (
+                <p style={{ fontSize: 11.5, color: 'rgba(116,116,116,0.75)', margin: '-8px 0 0', fontFamily: "'Jost', system-ui, sans-serif" }}>
+                  {current.count} orders counted. Left out of the numbers on this page: {leftOutText(leftOut)} ({leftOut.total} {leftOut.total === 1 ? 'order' : 'orders'}). Samples show as a cost under Costs.
+                </p>
+              )}
+
               {/* P&L */}
               {(() => {
                 const FONT = { fontFamily: "'Jost', system-ui, sans-serif" }
                 const grossSales = current.grossSales   // sum of line_item.price × qty
-                const netSales = current.subtotal       // subtotal_price (after product discounts)
+                const netSales = current.subtotal - current.refunds   // subtotal_price (after product discounts), minus partial refunds
                 const totalSales = current.total        // total_price = net sales + shipping + tax
                 const cogs = actualCogs ?? 0
                 const oneMJ = giving?.total ?? 0        // $1 a jar direct, 25 cents a jar wholesale (50 cents from 2027-01-01)
-                const grossProfit = netSales - cogs - oneMJ
+                const grossProfit = netSales - cogs - sampleCogs - oneMJ
                 const fmt = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
                 const Row = ({ label, sub, value, dim, red, green, bold, divider, indent }: {
@@ -1034,6 +1056,7 @@ export default function FinancialsPage() {
                     <SectionLabel>Revenue</SectionLabel>
                     <Row label="Gross Sales" value={fmt(grossSales)} green />
                     {current.totalDiscounts > 0 && <Row label="Discounts" sub="· applied at checkout" value={fmt(-current.totalDiscounts)} red indent />}
+                    {current.refunds > 0 && <Row label="Refunds" sub="· partial refunds" value={fmt(-current.refunds)} red indent />}
                     <Row label="Net Sales" value={fmt(netSales)} bold />
                     {shippingAndTax > 0 && (
                       <Row label="Shipping &amp; Tax" sub="· collected &amp; remitted" value={fmt(shippingAndTax)} dim indent />
@@ -1092,6 +1115,8 @@ export default function FinancialsPage() {
                       )}
                     </div>
 
+                    {sampleCogs > 0 && <Row label="Samples given away" sub="· marketing cost" value={fmt(-sampleCogs)} red />}
+
                     {/* 1 Million Jars */}
                     <Row
                       label="1 Million Jars"
@@ -1115,7 +1140,7 @@ export default function FinancialsPage() {
                       <a href="https://app.qbo.intuit.com" target="_blank" rel="noopener noreferrer" style={{ color: '#a17a1f', textDecoration: 'underline' }}>QuickBooks</a>
                       {costedProductCount === 0
                         ? ' · Add ingredient & packaging costs in Inventory to track COGS'
-                        : ' · COGS = units sold × cost per unit · Gross Profit = Net Sales − COGS − 1MJ'
+                        : ' · COGS = units sold × cost per unit · Gross Profit = Net Sales − COGS − Samples − 1MJ'
                       }.
                     </p>
                   </div>
