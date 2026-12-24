@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { GET as getPackQueue } from '../pack-queue/route'
 
 interface ProductRow {
   shopify_id: string
@@ -17,16 +18,6 @@ interface LabelInventoryRow {
 interface LabeledJarsRow {
   shopify_product_id: string
   qty: number
-}
-
-interface OrderRow {
-  line_items: string
-}
-
-interface LineItem {
-  product_id: number
-  fulfillable_quantity: number
-  quantity: number
 }
 
 // GET: all active, non-bundle products with their label inventory + units needed
@@ -48,22 +39,11 @@ export async function GET() {
   const inventoryMap: Record<string, number> = {}
   for (const r of inventoryRows) inventoryMap[r.shopify_product_id] = r.units_on_hand
 
-  // Jars still to pack per product
-  const orders = (await db.execute({sql: `
-    SELECT line_items FROM shopify_orders
-    WHERE fulfillment_status IS NULL OR fulfillment_status IN ('unfulfilled', 'partial')
-  `, args: []})).rows as unknown as OrderRow[]
-
+  // Jars on open orders, per product. Uses the Queue tab's own numbers (bundles and Build A Bundle
+  // expanded into blend jars) so the two tabs always agree.
+  const queue = await (await getPackQueue()).json() as { rows?: { shopifyId: string; jars: number }[] }
   const jarsNeeded: Record<string, number> = {}
-  for (const order of orders) {
-    let items: LineItem[] = []
-    try { items = JSON.parse(order.line_items) } catch { continue }
-    for (const item of items) {
-      const qty = item.fulfillable_quantity ?? item.quantity ?? 0
-      if (!qty) continue
-      jarsNeeded[String(item.product_id)] = (jarsNeeded[String(item.product_id)] ?? 0) + qty
-    }
-  }
+  for (const r of queue.rows ?? []) if (r.shopifyId) jarsNeeded[r.shopifyId] = (jarsNeeded[r.shopifyId] ?? 0) + r.jars
 
   const stockMap: Record<string, number> = {}
   for (const p of products) stockMap[p.shopify_id] = p.inventory_quantity
@@ -74,9 +54,11 @@ export async function GET() {
 
   const result = products.map(p => {
     const needed = jarsNeeded[p.shopify_id] ?? 0
-    const onHand = Math.max(0, needed + (stockMap[p.shopify_id] ?? 0))
+    // Filled jars on the shelf, the same way the Queue tab counts them
+    const filled = Math.max(0, stockMap[p.shopify_id] ?? 0)
     const labeled = labeledJarsMap[p.shopify_id] ?? 0
-    const jarsToPack = Math.max(0, needed - onHand - labeled)
+    // Labels still needed = jars left to fill, minus jars that already have a label
+    const jarsToPack = Math.max(0, needed - filled - labeled)
     return {
       shopify_id: p.shopify_id,
       title: p.title,
