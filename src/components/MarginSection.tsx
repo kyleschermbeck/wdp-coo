@@ -5,7 +5,7 @@ import type { MarginSummary, MarginOrderRowOut, WeekPoint } from '@/lib/marginSu
 import { rangeQuery, type DateRange } from '@/lib/dateRange'
 
 // Margin per order on the Money page (A16, now after 1 Million Jars giving): totals for the chosen period, a split by order
-// type, a weekly trend, and one row per order sortable by margin so thin orders surface.
+// type, a weekly trend, and one row per order, newest first, sortable by margin so thin orders surface.
 // Read only. Uses the definition Kyle approved on 2026-12-01, shown after shipping
 // (label cost = Shopify's checkout quote; $0 when delivered in person or on Faire).
 
@@ -194,7 +194,7 @@ function niceStep(raw: number) {
 type SortKey = 'date' | 'marginAfter' | 'marginAfterPct' | 'revenue'
 
 function OrderTable({ orders, onOpenOrder }: { orders: MarginOrderRowOut[]; onOpenOrder?: (id: string) => void }) {
-  const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'marginAfterPct', dir: 1 })
+  const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: 'date', dir: -1 })
   const [showAll, setShowAll] = useState(false)
   const sorted = useMemo(() => {
     const v = (o: MarginOrderRowOut) => sort.k === 'date' ? new Date(o.date).getTime() : sort.k === 'marginAfterPct' ? (o.marginAfterPct ?? -Infinity) : o[sort.k]
@@ -208,7 +208,7 @@ function OrderTable({ orders, onOpenOrder }: { orders: MarginOrderRowOut[]; onOp
   )
   return (
     <div>
-      <p style={{ ...LABEL, marginBottom: 6 }}>Orders <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>· thinnest margin first, click a column to sort</span></p>
+      <p style={{ ...LABEL, marginBottom: 6 }}>Orders <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 400 }}>· newest first, click a column to sort</span></p>
       <div style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', ...FONT }}>
           <thead><tr>{head('Order', undefined, false)}{head('Date', 'date')}{head('Type', undefined, false)}{head('Jars')}{head('Revenue', 'revenue')}{head('Cost')}{head('Fees')}{head('Shipping')}{head('Margin', 'marginAfter')}{head('%', 'marginAfterPct')}</tr></thead>
