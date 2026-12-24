@@ -1054,6 +1054,25 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
   const [sidebarSupplyId, setSidebarSupplyId] = useState<number | null>(null)
   const [showHiddenLabels, setShowHiddenLabels] = useState(false)
   const [supplySearch, setSupplySearch] = useState('')
+  // "Low or short" filter for the three stock tables. Same rules as each table's Status column.
+  const [stockFilter, setStockFilter] = useState<'all' | 'low'>('all')
+  const onlyLow = stockFilter === 'low'
+  const ingNeedsAttention = (sl: SupplyLevel) => {
+    const short = sl.tbsp_needed > 0 && (sl.tbsp_on_hand ?? 0) < sl.tbsp_needed
+    return short || (!short && sl.containers_on_hand < 0.25)
+  }
+  const pkgNeedsAttention = (pl: PackagingLevel) => {
+    const short = pl.units_needed > 0 && pl.units_on_hand < pl.units_needed
+    return short || (!short && pl.units_on_hand < 24)
+  }
+  const labelNeedsAttention = (r: LabelInventoryRow) => {
+    const short = r.units_needed > 0 && r.units_on_hand < r.units_needed
+    return short || (!short && r.units_on_hand >= 0 && r.units_on_hand <= 5)
+  }
+  const lowCount =
+    (supplyLevels ?? []).filter(ingNeedsAttention).length +
+    (packagingLevels ?? []).filter(pkgNeedsAttention).length +
+    (labelInventory ?? []).filter(r => !r.excluded && labelNeedsAttention(r)).length
 
   function f(field: keyof NewSupplyForm, val: string | boolean, isEdit = false) {
     if (isEdit) setEditForm(prev => ({ ...prev, [field]: val }))
@@ -1325,8 +1344,8 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
 
     {/* Search box */}
     {supplyLevels && supplyLevels.length > 0 && (
-      <div style={{ marginBottom: 16 }}>
-        <div style={{ position: 'relative' }}>
+      <div style={{ marginBottom: 16, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ position: 'relative', flex: '1 1 240px' }}>
           <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'rgba(116,116,116,0.45)', pointerEvents: 'none' }} />
           <input
             type="search"
@@ -1341,11 +1360,26 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
             </button>
           )}
         </div>
+        <div role="group" aria-label="Stock filter" style={{ display: 'flex', gap: 6 }}>
+          {([['all', 'All supplies'], ['low', `Low or short (${lowCount})`]] as const).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              aria-pressed={stockFilter === val}
+              onClick={() => setStockFilter(val)}
+              style={{ padding: '8px 14px', borderRadius: 999, border: stockFilter === val ? '1px solid #C27A54' : '1px solid rgba(216,210,198,0.8)', background: stockFilter === val ? 'rgba(194,122,84,0.12)' : '#fff', color: stockFilter === val ? '#9A5A38' : '#747474', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap', ...FONT }}
+            >{label}</button>
+          ))}
+        </div>
       </div>
     )}
 
+    {onlyLow && lowCount === 0 && (
+      <p style={{ fontSize: 13, color: '#747474', margin: '0 0 24px', ...FONT }}>Nothing is low or short right now.</p>
+    )}
+
     {/* Supply stock levels */}
-    {supplyLevels && supplyLevels.length > 0 && (
+    {supplyLevels && supplyLevels.length > 0 && (!onlyLow || supplyLevels.some(ingNeedsAttention)) && (
       <div style={{ marginBottom: 32 }}>
         <div style={{ marginBottom: 8 }}>
           <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.09em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: 0, ...FONT }}>Ingredient Stock Levels</p>
@@ -1361,6 +1395,7 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
             </thead>
             <tbody>
               {supplyLevels.filter(sl => {
+                if (onlyLow && !ingNeedsAttention(sl)) return false
                 if (!supplySearch.trim()) return true
                 const q = supplySearch.toLowerCase()
                 return sl.name.toLowerCase().includes(q) || (sl.vendor ?? '').toLowerCase().includes(q)
@@ -1818,7 +1853,7 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
       })()}
 
       {/* Jar & Label Inventory */}
-      {packagingLevels && packagingLevels.length > 0 && (
+      {packagingLevels && packagingLevels.length > 0 && (!onlyLow || packagingLevels.some(pkgNeedsAttention)) && (
         <div style={{ marginBottom: 32 }}>
           <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.09em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: '0 0 8px', ...FONT }}>Jar & Label Inventory</p>
           <div className="mob-tbl" style={{ background: '#fff', border: '1px solid rgba(120,183,197,0.35)', borderRadius: 12, overflow: 'hidden' }}>
@@ -1831,7 +1866,7 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
                 </tr>
               </thead>
               <tbody>
-                {packagingLevels.map(pl => {
+                {packagingLevels.filter(pl => !onlyLow || pkgNeedsAttention(pl)).map(pl => {
                   const pkgInputVal = containerInputs[`pkg_${pl.id}`] ?? String(pl.units_on_hand)
                   const isShort = pl.units_needed > 0 && pl.units_on_hand < pl.units_needed
                   const isLow = !isShort && pl.units_on_hand < 24
@@ -1927,8 +1962,9 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
 
       {/* Per-blend label inventory — state lives in SuppliesTab via showHiddenLabels */}
       {labelInventory && labelInventory.length > 0 && (() => {
-        const visible = showHiddenLabels ? labelInventory : labelInventory.filter(r => !r.excluded)
+        const visible = (showHiddenLabels ? labelInventory : labelInventory.filter(r => !r.excluded)).filter(r => !onlyLow || labelNeedsAttention(r))
         const hiddenCount = labelInventory.filter(r => r.excluded).length
+        if (onlyLow && visible.length === 0) return null
         const toggleExcluded = async (shopifyId: string, excluded: boolean) => {
           await fetch('/api/inventory/label-inventory', {
             method: 'PUT',
@@ -2061,6 +2097,9 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
         )
       })()}
 
+      {/* Supply catalog (vendors, order links, costs). Hidden while the Low or short filter is on. */}
+      {!onlyLow && (
+      <>
       {/* Packaging supplies table */}
       <p style={{ fontSize: 10, fontWeight: 600, letterSpacing: '0.09em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.6)', margin: '0 0 8px', ...FONT }}>Packaging Supplies</p>
       <div className="mob-tbl" style={{ background: '#fff', border: '1px solid rgba(216,210,198,0.6)', borderRadius: 12, overflow: 'hidden' }}>
@@ -2131,6 +2170,8 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
           </tbody>
         </table>
       </div>
+      </>
+      )}
     </div>
     </>
   )
