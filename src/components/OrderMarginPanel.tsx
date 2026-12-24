@@ -76,6 +76,7 @@ export function OrderMarginPanel({ orderNumber }: { orderNumber: number | null |
       {row('Revenue after discounts', usd(m.revenue), 'No tax or shipping')}
       {row('Product cost', `-${usd(m.productCost)}`, m.costLines.map(c => `${c.jars} ${c.title}${c.costEach != null ? ` @ ${usd(c.costEach)}` : ' (no cost)'}`).join(', '))}
       {m.fees.map(f => row(f.label, f.amount ? `-${usd(f.amount)}` : usd(0), f.source === 'faire' ? 'From the Faire order details' : f.source === 'override' ? 'Marked in this app' : undefined))}
+      {row('1 Million Jars giving', m.giving ? `-${usd(m.giving)}` : usd(0), m.giving ? `${m.jars} ${m.jars === 1 ? 'jar' : 'jars'} at ${m.givingPerJar >= 1 ? '$' + m.givingPerJar.toFixed(2) : Math.round(m.givingPerJar * 100) + ' cents'} (${m.channel === 'Direct site' ? 'direct site' : 'wholesale'})` : 'None on samples or refunds')}
       {row('Margin before shipping', usd(m.margin))}
       {m.labelSource !== 'faire' && row('Shipping the customer paid', usd(m.shippingPaid))}
       {row('Shipping label', m.labelCost ? `-${usd(m.labelCost)}` : usd(0), LABEL_NOTE[m.labelSource] + (m.labelSource === 'quote' ? ' (estimate)' : ''))}

@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from 'react'
 import { OrderMarginPanel } from '@/components/OrderMarginPanel'
 import { OrderName, orderLabel, refreshOrderNames, useOrderNames } from '@/components/OrderName'
 import type { OrderMargin } from '@/lib/orderMargin'
+import { DIRECT_PER_JAR, wholesalePerJarToday } from '@/lib/givingRates'
 import { AlertTriangle, RefreshCw, Plus, X, ExternalLink, Pencil, Trash2, Bell, PackagePlus, EyeOff, Eye, Search } from 'lucide-react'
 import { StatusRail } from '@/components/ui/StatusRail'
 import { StatusBadge } from '@/components/ui/StatusBadge'
@@ -493,7 +494,12 @@ function ProductPanel({
 
   const price = parseFloat(product.price) || 0
   const effectiveCost = isBundle ? bundleCogs : totalCost
-  const margin = price > 0 ? ((price - effectiveCost) / price) * 100 : null
+  // 1 Million Jars giving comes out of the margin (Kyle, 2026-12-23): $1 a jar at retail, and the wholesale rate
+  // today (25 cents, 50 cents from 2027-01-01) at wholesale. A bundle gives for every jar in it.
+  const retailGiving = (isBundle ? bundleComponents.reduce((sum, c) => sum + (c.quantity || 1), 0) : 1) * DIRECT_PER_JAR
+  const wholesaleGiving = wholesalePerJarToday()
+  const retailProfit = price - effectiveCost - retailGiving
+  const margin = price > 0 ? (retailProfit / price) * 100 : null
   // Wholesale price comes from the brand settings (Marketing > Strategy), one value everywhere
   const [wholesalePrice, setWholesalePrice] = useState<number | null>(null)
   useEffect(() => {
@@ -507,7 +513,7 @@ function ProductPanel({
       .catch(() => { if (alive) setWholesalePrice(10) })
     return () => { alive = false }
   }, [])
-  const wholesaleProfit = wholesalePrice != null ? wholesalePrice - effectiveCost : null
+  const wholesaleProfit = wholesalePrice != null ? wholesalePrice - effectiveCost - wholesaleGiving : null
   const wholesaleMargin = wholesalePrice != null && wholesaleProfit != null ? (wholesaleProfit / wholesalePrice) * 100 : null
   const shopifyUrl = `https://admin.shopify.com/store/eiy0fe-13/products/${product.shopify_id}`
   const accent = ACCENT_HEX[product.accent_color ?? 'sage'] ?? '#9BAE9A'
@@ -945,16 +951,16 @@ function ProductPanel({
             </div>
             {price > 0 && (
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C', ...FONT }}>Margin at retail (${price.toFixed(2)})</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C', ...FONT }}>Margin at retail (${price.toFixed(2)}, after ${retailGiving.toFixed(2)} giving)</span>
                 <span style={{ fontSize: 14, fontWeight: 700, color: margin != null && margin >= 60 ? '#5c8a3f' : '#C27A54', ...FONT }}>
                   {margin != null ? `${margin.toFixed(1)}%` : '—'}
-                  <span style={{ fontSize: 11, fontWeight: 500, color: '#747474', marginLeft: 6 }}>{price - effectiveCost < 0 ? '-' : ''}${Math.abs(price - effectiveCost).toFixed(2)} per jar</span>
+                  <span style={{ fontSize: 11, fontWeight: 500, color: '#747474', marginLeft: 6 }}>{retailProfit < 0 ? '-' : ''}${Math.abs(retailProfit).toFixed(2)} per jar</span>
                 </span>
               </div>
             )}
             {!isBundle && wholesalePrice != null && (
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C', ...FONT }}>Margin at wholesale (${wholesalePrice.toFixed(2)})</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C', ...FONT }}>Margin at wholesale (${wholesalePrice.toFixed(2)}, after ${wholesaleGiving.toFixed(2)} giving)</span>
                 <span style={{ fontSize: 14, fontWeight: 700, color: wholesaleMargin != null && wholesaleMargin >= 50 ? '#5c8a3f' : '#C27A54', ...FONT }}>
                   {wholesaleMargin != null ? `${wholesaleMargin.toFixed(1)}%` : '—'}
                   <span style={{ fontSize: 11, fontWeight: 500, color: '#747474', marginLeft: 6 }}>{wholesaleProfit != null && wholesaleProfit < 0 ? '-' : ''}${Math.abs(wholesaleProfit ?? 0).toFixed(2)} per jar</span>

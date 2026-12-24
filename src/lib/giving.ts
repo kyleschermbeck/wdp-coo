@@ -1,6 +1,7 @@
 import type { Client } from '@libsql/client'
 import { inRange, type DateRange } from './dateRange'
 import { computeOrderMargin, loadMarginContext, type MarginOrderRow } from './orderMargin'
+import { DIRECT_PER_JAR, WHOLESALE_STEPS } from './givingRates'
 
 // Giving (1 Million Jars) for the Money page. Read only: it scores stored orders.
 //
@@ -8,12 +9,11 @@ import { computeOrderMargin, loadMarginContext, type MarginOrderRow } from './or
 // - Orders placed directly on the site: $1 a jar to the cause the customer chose, which Shopify
 //   stores in the order's "1MJ Cause" note attribute. No cause on the order means Food Bank of
 //   Central and Eastern NC.
-// - Wholesale (Faire and direct wholesale): 25 cents a jar. Wholesale buyers cannot choose a
-//   cause yet, so the money is split evenly across the causes listed in WHOLESALE_CAUSES.
+// - Wholesale (Faire and direct wholesale): 25 cents a jar, 50 cents from 2027-01-01 (givingRates.ts).
+//   Wholesale buyers cannot choose a cause yet, so the money is split evenly across WHOLESALE_CAUSES.
 // - Left out, like the margin summary: refunded or voided, cancelled, test orders and samples.
 
-export const DIRECT_PER_JAR = 1
-export const WHOLESALE_PER_JAR = 0.25
+export { DIRECT_PER_JAR }
 export const DEFAULT_CAUSE = 'Food Bank of Central and Eastern NC'
 export const CAUSES = [
   'Food Bank of Central and Eastern NC',
@@ -40,9 +40,9 @@ export interface CauseRow { cause: string; directJars: number; direct: number; w
 
 export interface GivingSummary {
   range: DateRange
-  rates: { direct: number; wholesale: number }
+  rates: { direct: number; wholesaleSteps: { from: string; perJar: number }[] }
   direct: { orders: number; jars: number; amount: number; noCauseOrders: number; noCauseJars: number }
-  wholesale: { orders: number; jars: number; amount: number; causes: string[]; shareEach: number }
+  wholesale: { orders: number; jars: number; amount: number; causes: string[]; shareEach: number; byRate: { perJar: number; jars: number; amount: number }[] }
   total: number
   byCause: CauseRow[]
 }
@@ -52,7 +52,8 @@ export async function givingSummary(db: Client, range: DateRange): Promise<Givin
   const rows = (await db.execute({ sql: `SELECT * FROM shopify_orders ORDER BY created_at DESC`, args: [] })).rows as unknown as (MarginOrderRow & { created_at: string; order_name?: string | null; fulfillment_status?: string | null })[]
 
   const direct = { orders: 0, jars: 0, noCauseOrders: 0, noCauseJars: 0 }
-  const wholesale = { orders: 0, jars: 0 }
+  const wholesale = { orders: 0, jars: 0, amount: 0 }
+  const wholesaleByRate = new Map<number, number>()
   const directByCause = new Map<string, number>()
   for (const o of rows) {
     if (!inRange(o.created_at, range)) continue
@@ -77,10 +78,12 @@ export async function givingSummary(db: Client, range: DateRange): Promise<Givin
     } else {
       wholesale.orders++
       wholesale.jars += m.jars
+      wholesale.amount += m.giving
+      wholesaleByRate.set(m.givingPerJar, (wholesaleByRate.get(m.givingPerJar) ?? 0) + m.jars)
     }
   }
 
-  const wholesaleAmount = wholesale.jars * WHOLESALE_PER_JAR
+  const wholesaleAmount = wholesale.amount
   const shareEach = WHOLESALE_CAUSES.length ? wholesaleAmount / WHOLESALE_CAUSES.length : 0
   const causeNames = [...new Set([...CAUSES, ...directByCause.keys()])]
   const byCause: CauseRow[] = causeNames.map(cause => {
@@ -93,9 +96,12 @@ export async function givingSummary(db: Client, range: DateRange): Promise<Givin
   const directAmount = direct.jars * DIRECT_PER_JAR
   return {
     range,
-    rates: { direct: DIRECT_PER_JAR, wholesale: WHOLESALE_PER_JAR },
+    rates: { direct: DIRECT_PER_JAR, wholesaleSteps: WHOLESALE_STEPS },
     direct: { ...direct, amount: r2(directAmount) },
-    wholesale: { ...wholesale, amount: r2(wholesaleAmount), causes: WHOLESALE_CAUSES, shareEach: r2(shareEach) },
+    wholesale: {
+      orders: wholesale.orders, jars: wholesale.jars, amount: r2(wholesaleAmount), causes: WHOLESALE_CAUSES, shareEach: r2(shareEach),
+      byRate: [...wholesaleByRate.entries()].sort((a, b) => a[0] - b[0]).map(([perJar, jars]) => ({ perJar, jars, amount: r2(jars * perJar) })),
+    },
     total: r2(directAmount + wholesaleAmount),
     byCause,
   }

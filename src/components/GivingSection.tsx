@@ -3,8 +3,8 @@
 import type { GivingSummary } from '@/lib/giving'
 
 // Giving (1 Million Jars) on the Money page: what is set aside for the chosen period and where it goes.
-// Direct-site orders give $1 a jar to the cause the customer chose. Wholesale gives 25 cents a jar, split
-// evenly across the causes until wholesale buyers can choose. Read only.
+// Direct-site orders give $1 a jar to the cause the customer chose. Wholesale gives 25 cents a jar (50 cents
+// from 2027-01-01), split evenly across the causes until wholesale buyers can choose. Read only.
 
 const FONT: React.CSSProperties = { fontFamily: "'Jost', system-ui, sans-serif" }
 const INK = '#2C2C2C', MUTED = '#747474'
@@ -30,7 +30,7 @@ function Body({ g }: { g: GivingSummary }) {
   const tiles = [
     { label: 'Set aside', value: usd(g.total), sub: `${(g.direct.jars + g.wholesale.jars).toLocaleString()} jars` },
     { label: 'Direct site', value: usd(g.direct.amount), sub: `$${g.rates.direct.toFixed(2)} × ${g.direct.jars.toLocaleString()} jars · customers choose the cause` },
-    { label: 'Wholesale', value: usd(g.wholesale.amount), sub: `$${g.rates.wholesale.toFixed(2)} × ${g.wholesale.jars.toLocaleString()} jars · split evenly across ${g.wholesale.causes.length} causes` },
+    { label: 'Wholesale', value: usd(g.wholesale.amount), sub: `${g.wholesale.byRate.map(r => `${Math.round(r.perJar * 100)}¢ × ${r.jars.toLocaleString()}`).join(' + ') || '0'} jars · split evenly across ${g.wholesale.causes.length} causes` },
   ]
   const cell: React.CSSProperties = { padding: '8px 6px', fontSize: 12.5, color: INK, fontVariantNumeric: 'tabular-nums', ...FONT }
   return (

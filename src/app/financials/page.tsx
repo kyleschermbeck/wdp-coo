@@ -721,7 +721,7 @@ export default function FinancialsPage() {
     setPrevOrders(await prevRes.json() as OrderRow[])
   }
 
-  // Giving (1 Million Jars): $1 a jar on direct-site orders, 25 cents a jar on wholesale. See lib/giving.ts.
+  // Giving (1 Million Jars): $1 a jar on direct-site orders, 25 cents a jar on wholesale (50 cents from 2027-01-01). See lib/giving.ts.
   async function loadGiving(r: DateRange) {
     try {
       const res = await fetch(`/api/financials/giving?${rangeQuery(r)}`)
@@ -980,7 +980,7 @@ export default function FinancialsPage() {
                 const netSales = current.subtotal       // subtotal_price (after product discounts)
                 const totalSales = current.total        // total_price = net sales + shipping + tax
                 const cogs = actualCogs ?? 0
-                const oneMJ = giving?.total ?? 0        // $1 a jar direct, 25 cents a jar wholesale
+                const oneMJ = giving?.total ?? 0        // $1 a jar direct, 25 cents a jar wholesale (50 cents from 2027-01-01)
                 const grossProfit = netSales - cogs - oneMJ
                 const fmt = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -1095,7 +1095,7 @@ export default function FinancialsPage() {
                     {/* 1 Million Jars */}
                     <Row
                       label="1 Million Jars"
-                      sub={giving ? `· $1 × ${giving.direct.jars} direct + 25¢ × ${giving.wholesale.jars} wholesale jars` : '· loading'}
+                      sub={giving ? `· $1 × ${giving.direct.jars} direct jars + ${giving.wholesale.jars} wholesale jars` : '· loading'}
                       value={fmt(-oneMJ)}
                       red
                     />

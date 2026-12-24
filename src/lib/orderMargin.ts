@@ -1,10 +1,14 @@
 import type { Client } from '@libsql/client'
 import type { ShipLineItem } from './shipCatchup'
+import { givingForOrder } from './givingRates'
 
 // Margin per order (A16), using the definition Kyle approved on 2026-12-01
 // (wdp-c-suite ops/plans/margin-per-order.md):
-//   margin before shipping = revenue after discounts - product cost - fees
+//   margin before shipping = revenue after discounts - product cost - fees - 1 Million Jars giving
 //   margin after shipping  = margin before shipping + shipping the customer paid - label cost
+// Giving (Kyle, 2026-12-23): $1 a jar on direct-site orders, and a wholesale amount a jar on Faire and
+// direct wholesale orders (25 cents, then 50 cents from 2027-01-01). See givingRates.ts. Samples and
+// refunded orders give nothing.
 // Revenue excludes tax and shipping. Costs are today's cost per jar.
 // Label cost (Kyle, 2026-12-02): the shipping price Shopify quoted at checkout, which is what the
 // Shopify Shipping label costs. $0 when the order was delivered in person or picked up (the
@@ -26,6 +30,8 @@ export interface OrderMargin {
   productCost: number
   costLines: MarginCostLine[]
   fees: MarginFee[]
+  giving: number                 // 1 Million Jars giving on this order, already taken out of the margin
+  givingPerJar: number           // what each jar gives: $1 direct, the wholesale rate for wholesale
   margin: number
   marginPct: number | null
   perJar: number | null
@@ -68,6 +74,7 @@ export interface MarginOrderRow {
   discount_codes?: string | null
   line_items: string
   note_attributes?: string | null
+  created_at?: string | null      // sets the wholesale giving rate (it steps up on 2027-01-01)
   source_name?: string | null
   tags?: string | null
   payment_gateways?: string | null
@@ -221,7 +228,11 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow, preloade
   if (revenue === 0 && (codeNames.includes('SAMPLES') || charged === 0)) tags.push('samples')
 
   const feeTotal = fees.reduce((s, f) => s + f.amount, 0)
-  const margin = r2(revenue - productCost - feeTotal)
+  // 1 Million Jars giving comes out of the margin. Samples and refunded orders give nothing.
+  const gives = !tags.includes('samples') && !tags.includes('refunded')
+  const giv = givingForOrder(channel, gives ? jarCount : 0, o.created_at)
+  const giving = giv.amount
+  const margin = r2(revenue - productCost - feeTotal - giving)
 
   // ── Shipping: what the customer paid minus what the label cost WDP ──
   const shippingQuote = r2(Number(o.total_shipping ?? 0))
@@ -249,6 +260,8 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow, preloade
     productCost: r2(productCost),
     costLines,
     fees,
+    giving,
+    givingPerJar: giv.perJar,
     margin,
     marginPct: revenue > 0 ? margin / revenue : null,
     perJar: jarCount > 0 ? r2(margin / jarCount) : null,

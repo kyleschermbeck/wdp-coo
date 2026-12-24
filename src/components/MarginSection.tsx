@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { MarginSummary, MarginOrderRowOut, WeekPoint } from '@/lib/marginSummary'
 import { rangeQuery, type DateRange } from '@/lib/dateRange'
 
-// Margin per order on the Money page (A16): totals for the chosen period, a split by order
+// Margin per order on the Money page (A16, now after 1 Million Jars giving): totals for the chosen period, a split by order
 // type, a weekly trend, and one row per order sortable by margin so thin orders surface.
 // Read only. Uses the definition Kyle approved on 2026-12-01, shown after shipping
 // (label cost = Shopify's checkout quote; $0 when delivered in person or on Faire).
@@ -34,7 +34,7 @@ export function MarginSection({ range, onOpenOrder }: { range: DateRange; onOpen
     <div className="bg-white rounded-xl border border-mushroom/50 p-6" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <h2 className="text-xs font-semibold uppercase tracking-widest text-ink" style={{ ...FONT, letterSpacing: '0.12em', margin: 0 }}>Margin per order</h2>
-        <span style={{ fontSize: 11, color: MUTED, ...FONT }}>After shipping · today&apos;s cost per jar · card fees estimated at 2.9% + $0.30</span>
+        <span style={{ fontSize: 11, color: MUTED, ...FONT }}>After shipping and 1 Million Jars giving · today&apos;s cost per jar · card fees estimated at 2.9% + $0.30</span>
       </div>
       {s === undefined ? <p style={{ fontSize: 13, color: MUTED, margin: 0, ...FONT }}>Loading margin…</p>
         : s === null ? <p style={{ fontSize: 13, color: '#C27A54', margin: 0, ...FONT }}>Margin could not load.</p>
@@ -54,7 +54,7 @@ function Body({ s, onOpenOrder }: { s: MarginSummary; onOpenOrder?: (id: string)
           { label: 'Total margin', value: usd(t.marginAfter), sub: `on ${usd(t.revenue, false)} revenue · ${usd(t.margin, false)} before shipping` },
           { label: 'Margin %', value: pct(t.marginAfterPct), sub: 'of revenue after discounts' },
           { label: 'Per jar', value: t.perJarAfter != null ? usd(t.perJarAfter) : '—', sub: `${t.jars.toLocaleString()} jars` },
-          { label: 'Orders', value: String(t.orders), sub: `${usd(t.productCost, false)} cost · ${usd(t.fees, false)} fees · ${usd(t.labelCost, false)} labels` },
+          { label: 'Orders', value: String(t.orders), sub: `${usd(t.productCost, false)} cost · ${usd(t.fees, false)} fees · ${usd(t.giving, false)} giving · ${usd(t.labelCost, false)} labels` },
         ].map(x => (
           <div key={x.label} style={{ border: '1px solid rgba(216,210,198,0.6)', borderRadius: 10, padding: '12px 14px' }}>
             <p style={LABEL}>{x.label}</p>

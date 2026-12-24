@@ -2,7 +2,7 @@ import type { Client } from '@libsql/client'
 import { inRange, type DateRange } from './dateRange'
 import { computeOrderMargin, loadMarginContext, type Channel, type MarginOrderRow } from './orderMargin'
 
-// Margin per order summary for the Money page (A16 step 2, spec in wdp-c-suite
+// Margin per order summary for the Money page (A16 step 2; margin now includes 1 Million Jars giving, 2026-12-23; spec in wdp-c-suite
 // ops/plans/margin-per-order.md section 6). Read only: it scores stored orders.
 //
 // Left out of totals, and listed so nothing disappears silently:
@@ -20,6 +20,7 @@ export interface MarginOrderRowOut {
   revenue: number
   productCost: number
   fees: number
+  giving: number
   margin: number
   marginPct: number | null
   shipping: number
@@ -35,7 +36,7 @@ export interface WeekPoint { weekStart: string; orders: number; jars: number; re
 
 export interface MarginSummary {
   range: DateRange
-  totals: { orders: number; jars: number; revenue: number; productCost: number; fees: number; margin: number; marginPct: number | null; perJar: number | null; shipping: number; labelCost: number; marginAfter: number; marginAfterPct: number | null; perJarAfter: number | null }
+  totals: { orders: number; jars: number; revenue: number; productCost: number; fees: number; giving: number; margin: number; marginPct: number | null; perJar: number | null; shipping: number; labelCost: number; marginAfter: number; marginAfterPct: number | null; perJarAfter: number | null }
   byChannel: ChannelTotal[]
   weeks: WeekPoint[]
   orders: MarginOrderRowOut[]
@@ -83,13 +84,13 @@ export async function marginSummary(db: Client, range: DateRange): Promise<Margi
     labelTotal += m.labelCost
     out.push({
       orderNumber: Number(o.order_number), shopifyId: String((o as unknown as { shopify_id: string }).shopify_id), name, date: o.created_at, channel: m.channel, jars: m.jars,
-      revenue: m.revenue, productCost: m.productCost, fees: r2(fees), margin: m.margin, marginPct: m.marginPct,
+      revenue: m.revenue, productCost: m.productCost, fees: r2(fees), giving: m.giving, margin: m.margin, marginPct: m.marginPct,
       shipping: m.shipping, labelSource: m.labelSource, marginAfter: m.marginAfter, marginAfterPct: m.marginAfterPct,
       estimate: m.fees.some(f => f.source === 'estimate'), tags: m.tags,
     })
   }
 
-  const sum = (list: MarginOrderRowOut[], k: 'jars' | 'revenue' | 'productCost' | 'fees' | 'margin' | 'shipping' | 'marginAfter') => list.reduce((s, x) => s + x[k], 0)
+  const sum = (list: MarginOrderRowOut[], k: 'jars' | 'revenue' | 'productCost' | 'fees' | 'giving' | 'margin' | 'shipping' | 'marginAfter') => list.reduce((s, x) => s + x[k], 0)
   const totalRevenue = sum(out, 'revenue')
   const totalMargin = sum(out, 'margin')
   const totalJars = sum(out, 'jars')
@@ -121,7 +122,7 @@ export async function marginSummary(db: Client, range: DateRange): Promise<Margi
   return {
     range,
     totals: {
-      orders: out.length, jars: totalJars, revenue: r2(totalRevenue), productCost: r2(sum(out, 'productCost')), fees: r2(sum(out, 'fees')),
+      orders: out.length, jars: totalJars, revenue: r2(totalRevenue), productCost: r2(sum(out, 'productCost')), fees: r2(sum(out, 'fees')), giving: r2(sum(out, 'giving')),
       margin: r2(totalMargin), marginPct: totalRevenue > 0 ? totalMargin / totalRevenue : null, perJar: totalJars > 0 ? r2(totalMargin / totalJars) : null,
       shipping: r2(sum(out, 'shipping')), labelCost: r2(labelTotal), marginAfter: r2(totalAfter),
       marginAfterPct: totalRevenue > 0 ? totalAfter / totalRevenue : null, perJarAfter: totalJars > 0 ? r2(totalAfter / totalJars) : null,
