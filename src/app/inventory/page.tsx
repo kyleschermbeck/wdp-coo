@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
-import { amazonCartUrl, fullUrl, storeName, suggestPacks } from '@/lib/reorder'
+import { fullUrl, storeName, suggestPacks } from '@/lib/reorder'
 import { OrderMarginPanel } from '@/components/OrderMarginPanel'
 import { OrderName, orderLabel, refreshOrderNames, useOrderNames } from '@/components/OrderName'
 import type { OrderMargin } from '@/lib/orderMargin'
@@ -3798,8 +3798,7 @@ export default function InventoryPage() {
                 const help = reorderFor(manualOrderFor.supplyId, supplyLevels, packagingLevels, supplyOrders)
                 const url = help?.url || supplies.find(x => x.id === manualOrderFor.supplyId)?.order_url || null
                 const typed = parseFloat(manualOrderForm.qty)
-                const cartQty = Math.max(1, Math.ceil(typed > 0 ? typed / (help?.perQty ?? 1) : (help?.packs ?? 1)))
-                const cart = amazonCartUrl(url, cartQty)
+                const buyQty = typed > 0 ? Math.max(1, Math.ceil(typed / (help?.perQty ?? 1))) : (help?.packs ?? 0)
                 const n = (v: number) => (Math.round(v * 10) / 10).toLocaleString('en-US')
                 const btn: React.CSSProperties = { display: 'block', textAlign: 'center', padding: '10px 0', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none', ...FONT }
                 return (
@@ -3823,9 +3822,10 @@ export default function InventoryPage() {
                     )}
                     {url ? (
                       <>
-                        {cart && <a href={cart} target="_blank" rel="noopener noreferrer" style={{ ...btn, background: '#F0D77A', color: '#2C2C2C' }}>Add {cartQty} to Amazon cart ↗</a>}
-                        <a href={fullUrl(url)} target="_blank" rel="noopener noreferrer" style={{ ...btn, border: '1px solid #D8D2C6', background: '#fff', color: '#2C2C2C' }}>Open on {storeName(url)} ↗</a>
-                        <p style={{ margin: 0, fontSize: 11, color: '#747474', ...FONT }}>{cart ? 'Amazon asks you to confirm. ' : ''}Nothing is bought here. After you order, Save below to track it.</p>
+                        <a href={fullUrl(url)} target="_blank" rel="noopener noreferrer" style={{ ...btn, background: '#F0D77A', color: '#2C2C2C' }}>Open on {storeName(url)} ↗</a>
+                        <p style={{ margin: 0, fontSize: 11.5, color: '#747474', ...FONT }}>
+                          {buyQty > 0 ? <>On the product page, set the quantity to <b style={{ color: '#2C2C2C' }}>{buyQty}</b>. </> : ''}After you order, Save below to track it.
+                        </p>
                       </>
                     ) : (
                       <p style={{ margin: 0, fontSize: 12, color: '#747474', ...FONT }}>No order link saved. Add one to this supply in the supply catalog.</p>

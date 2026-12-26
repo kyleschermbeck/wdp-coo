@@ -23,22 +23,6 @@ export function fullUrl(url: string): string {
   return /^https?:\/\//i.test(u) ? u : `https://${u.replace(/^\/+/, '')}`
 }
 
-export function amazonCode(url: string | null | undefined): string | null {
-  if (!url) return null
-  try {
-    const u = new URL(fullUrl(url))
-    if (u.hostname !== 'amazon.com' && !u.hostname.endsWith('.amazon.com')) return null
-    return u.pathname.match(/\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Z0-9]{10})(?:\/|$)/)?.[1] ?? null
-  } catch { return null }
-}
-
-/** Amazon's add-to-cart address. Amazon shows the item and asks before it goes in the cart; nothing is bought. */
-export function amazonCartUrl(url: string | null | undefined, quantity: number): string | null {
-  const code = amazonCode(url)
-  if (!code) return null
-  return `https://www.amazon.com/gp/aws/cart/add.html?ASIN.1=${code}&Quantity.1=${Math.max(1, Math.ceil(quantity))}`
-}
-
 export function storeName(url: string): string {
   try { return new URL(fullUrl(url)).hostname.replace(/^www\./, '') } catch { return 'the store' }
 }
