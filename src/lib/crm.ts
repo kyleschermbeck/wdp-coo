@@ -191,6 +191,21 @@ export function followUpAfterSent(a: Pick<Account, 'contacted_on' | 'follow_up_s
   return { next_follow_up: addDays(on, 7), follow_up_note: 'No reply after two follow-ups: move to Not now?', follow_up_step: 3 }
 }
 
+// A Faire shop that has not answered a check-in hears from Kyle again 30 days later (Kyle, 2026-12-26).
+const FAIRE_RETRY_DAYS = 30
+// Where a shop leaves a review: the request link from the Reviews page in Kyle's Faire brand account.
+const FAIRE_REVIEW_LINK = 'https://www.faire.com/my-reviews/brand/b_4aq84bubqs'
+
+/** The second check-in, saved as the shop's suggested message. Nothing is sent from here. */
+function faireSecondCheckIn(city: string | null): string {
+  return [
+    `Hi there, it's Kyle from Weeknight Dinner Party${city === 'Raleigh' ? ', a fellow Raleigh neighbor' : ''}. I know things get busy, so I wanted to check back in. How are the blends doing on your shelf? If you're running low or want to try a new one, I'm happy to help.`,
+    FAIRE_REVIEW_LINK && `If you have a minute, a quick review on Faire helps a small brand like mine a lot: ${FAIRE_REVIEW_LINK}`,
+    `Restocking is easy through my Faire page: https://www.faire.com/direct/weeknightdinnerparty\nAnd the recipes behind the blends are on my site: https://www.weeknightdinnerparty.com`,
+    'Kyle',
+  ].filter(Boolean).join('\n\n')
+}
+
 // ─── Reading ─────────────────────────────────────────────────────────────────
 
 export const VIEWS = ['working', 'prospects', 'research', 'customers', 'faire', 'not_now', 'declined', 'all'] as const
@@ -254,7 +269,7 @@ export async function listAccounts(db: Client, opts: { view?: string; type?: str
 
 export async function getAccount(db: Client, id: number) {
   await ensureCrm(db)
-  const a = rowsOf<Account>(await db.execute({ sql: `SELECT * FROM crm_accounts WHERE id = ?`, args: [id] }))[0]
+  const a = rowsOf<Account & { faire_customer: number }>(await db.execute({ sql: `SELECT *, CASE WHEN ${FAIRE_CUSTOMER} THEN 1 ELSE 0 END AS faire_customer FROM crm_accounts WHERE id = ?`, args: [id] }))[0]
   if (!a) return null
   const people = rowsOf<Person>(await db.execute({ sql: `SELECT * FROM crm_people WHERE account_id = ? ORDER BY id`, args: [id] }))
   const log = rowsOf<LogEntry>(await db.execute({ sql: `SELECT * FROM crm_log WHERE account_id = ? ORDER BY occurred_on DESC, id DESC`, args: [id] }))
@@ -264,8 +279,8 @@ export async function getAccount(db: Client, id: number) {
 /** Follow-ups due today or earlier, oldest first, with each account's last log line. */
 export async function dueFollowUps(db: Client, on = today()) {
   await ensureCrm(db)
-  const rows = rowsOf<Account & { last_summary: string | null; last_kind: string | null }>(await db.execute({
-    sql: `SELECT a.*, l.summary AS last_summary, l.kind AS last_kind FROM crm_accounts a
+  const rows = rowsOf<Account & { last_summary: string | null; last_kind: string | null; faire_customer: number }>(await db.execute({
+    sql: `SELECT a.*, l.summary AS last_summary, l.kind AS last_kind, a.id IN (SELECT id FROM crm_accounts WHERE ${FAIRE_CUSTOMER}) AS faire_customer FROM crm_accounts a
           LEFT JOIN crm_log l ON l.id = (SELECT id FROM crm_log WHERE account_id = a.id ORDER BY occurred_on DESC, id DESC LIMIT 1)
           WHERE a.next_follow_up IS NOT NULL AND a.next_follow_up <= ? AND a.stage NOT IN ('declined','lost')
           ORDER BY a.next_follow_up, a.name COLLATE NOCASE`,
@@ -538,6 +553,7 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
         // A customer who replied is in conversation, so the "check for a reply" nudge is done. The next prompt is the reorder
         // note, counted from the reply (Kyle can change the date on the account page, for example when they ask for a reminder).
         const f = followUpForStage('repeat', on, a.kind)
+        await dropFollowUps(db, id)
         await setFields(db, id, { next_follow_up: f.next_follow_up, follow_up_note: f.next_follow_up ? 'Reorder note (30 days after they replied)' : null, follow_up_step: 0 })
       }
       break
@@ -552,9 +568,25 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
       break
     case 'no_reply': {
       // Kyle checked and there is nothing yet (Kyle, 2026-12-11). Logs what he saw and sets the next look.
-      const days = Math.min(Math.max(Math.round(Number(x.days) || 3), 1), 60)
-      await addLog(db, id, 'follow_up', `No reply yet. Checking again in ${days} day${days === 1 ? '' : 's'}.${note ? ' ' + note : ''}`, by, on)
-      await setFields(db, id, { next_follow_up: addDays(on, days), follow_up_note: a.follow_up_note ?? 'Check for a reply' })
+      const faire = !!(await getAccount(db, id))?.account.faire_customer
+      const days = Math.min(Math.max(Math.round(Number(x.days) || (faire ? FAIRE_RETRY_DAYS : 3)), 1), 60)
+      const again = faire && days >= FAIRE_RETRY_DAYS
+      const due = addDays(on, days)
+      // The message is written once per order, so a shop never gets the same note twice.
+      const written = Number((await db.execute({
+        sql: `SELECT COUNT(*) AS n FROM crm_log WHERE account_id = ? AND summary LIKE 'No reply yet. Reaching out again%'
+              AND occurred_on >= COALESCE((SELECT MAX(occurred_on) FROM crm_log WHERE account_id = ? AND kind = 'order'), '')`,
+        args: [id, id],
+      })).rows[0]?.n ?? 0) > 0
+      await addLog(db, id, 'follow_up', `No reply yet. ${again ? 'Reaching out again' : 'Checking again'} in ${days} day${days === 1 ? '' : 's'}.${note ? ' ' + note : ''}`, by, on)
+      await setFields(db, id, { next_follow_up: due, follow_up_note: again ? 'Reach out again (no reply)' : a.follow_up_note ?? 'Check for a reply' })
+      // Never over a message that is already waiting.
+      if (again && !written && !a.draft_text) {
+        await setFields(db, id, {
+          draft_text: faireSecondCheckIn(a.city), draft_subject: null, draft_channel: 'faire_message',
+          draft_why: `Follow-up: second check-in, to send on or after ${due}.`, draft_by: 'cso', draft_on: on,
+        })
+      }
       break
     }
     case 'snooze': {

@@ -35,11 +35,11 @@ export const act = (id: number, body: Record<string, unknown>) =>
   api(`/api/crm/accounts/${id}`, { method: 'POST', body: JSON.stringify(body) })
 
 /** Buttons that fit the account's stage: what Kyle most likely did. The notes box goes into the log with whichever button he taps. */
-export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account, 'id' | 'stage'>; onDone: () => void; compact?: boolean; hideSent?: boolean }) {
+export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account, 'id' | 'stage'> & { faire_customer?: number }; onDone: () => void; compact?: boolean; hideSent?: boolean }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState('')
-  const [days, setDays] = useState(3)
+  const [days, setDays] = useState(a.faire_customer ? 30 : 3)
   const run = async (key: string, body: Record<string, unknown>) => {
     setBusy(key); setErr(null)
     try { await act(a.id, { ...body, ...(note.trim() ? { note: note.trim() } : {}) }); setNote(''); onDone() } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
@@ -64,7 +64,7 @@ export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account
           <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('no_reply', { action: 'no_reply', days })}>{busy === 'no_reply' ? 'Saving…' : 'No reply yet'}</button>
           <label className="small muted">check again in{' '}
             <select className="inp" value={days} onChange={e => setDays(Number(e.target.value))} style={{ width: 'auto', display: 'inline-block' }}>
-              {[2, 3, 5, 7, 14].map(d => <option key={d} value={d}>{d} days</option>)}
+              {[2, 3, 5, 7, 14, 30].map(d => <option key={d} value={d}>{d} days</option>)}
             </select>
           </label>
         </div>
