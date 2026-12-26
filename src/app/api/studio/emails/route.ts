@@ -4,9 +4,14 @@ import { starterBlocks } from '@/lib/studioEmail'
 
 // Studio email drafts. List (newest first) and create.
 export async function GET() {
-  const db = await studioDb()
-  const rows = (await db.execute({ sql: `SELECT id, name, subject, preheader, blocks, klaviyo_template_id, klaviyo_pushed_at, updated_at FROM studio_emails ORDER BY updated_at DESC, id DESC`, args: [] })).rows
-  return NextResponse.json(rows)
+  try {
+    const db = await studioDb()
+    const rows = (await db.execute({ sql: `SELECT id, name, subject, preheader, blocks, klaviyo_template_id, klaviyo_pushed_at, updated_at FROM studio_emails ORDER BY updated_at DESC, id DESC`, args: [] })).rows
+    return NextResponse.json(rows)
+  } catch (e) {
+    console.error('studio emails:', e)
+    return NextResponse.json({ error: `Database: ${e instanceof Error ? e.message : 'unknown error'}` }, { status: 500 })
+  }
 }
 
 export async function POST(req: NextRequest) {

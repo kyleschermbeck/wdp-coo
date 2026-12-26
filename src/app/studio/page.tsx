@@ -36,6 +36,16 @@ function parseBlocks(raw: string): EmailBlock[] {
   try { const v = JSON.parse(raw); return Array.isArray(v) ? v : [] } catch { return [] }
 }
 
+// The list of drafts, or a plain reason why it could not be read. Without this a server error left the builder on
+// "Loading…" for good.
+async function fetchEmails(): Promise<EmailRow[]> {
+  const res = await fetch('/api/studio/emails', { cache: 'no-store' })
+  const data = await res.json().catch(() => null) as EmailRow[] | { error?: string } | null
+  if (Array.isArray(data)) return data
+  if (res.status === 401) throw new Error('Your sign-in ran out. Reload the page and sign in again.')
+  throw new Error(data?.error ?? `The server answered ${res.status}.`)
+}
+
 export default function StudioPage() {
   const [tab, setTab] = useState<'email' | 'designs'>('email')
   return (
@@ -55,6 +65,8 @@ export default function StudioPage() {
 
 function EmailBuilder() {
   const [emails, setEmails] = useState<EmailRow[] | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [id, setId] = useState<number | null>(null)
   const [name, setName] = useState('')
   const [subject, setSubject] = useState('')
@@ -69,8 +81,7 @@ function EmailBuilder() {
   const [pushedAt, setPushedAt] = useState<string | null>(null)
 
   const load = useCallback(async (selectId?: number) => {
-    const res = await fetch('/api/studio/emails')
-    const rows = (await res.json()) as EmailRow[]
+    const rows = await fetchEmails()
     setEmails(rows)
     const pick = rows.find(r => r.id === selectId) ?? rows[0]
     if (pick) select(pick)
@@ -84,14 +95,14 @@ function EmailBuilder() {
 
   useEffect(() => {
     let alive = true
-    fetch('/api/studio/emails').then(r => r.json()).then((rows: EmailRow[]) => {
+    fetchEmails().then(rows => {
       if (!alive) return
       setEmails(rows)
       if (rows[0]) select(rows[0])
-    })
+    }).catch((e: Error) => { if (alive) setLoadError(e.message) })
     return () => { alive = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [attempt])
 
   async function createEmail() {
     setBusy('new')
@@ -160,6 +171,16 @@ function EmailBuilder() {
     a.download = `${name.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'email'}.html`
     a.click()
     URL.revokeObjectURL(a.href)
+  }
+
+  if (emails === null && loadError) {
+    return (
+      <div role="alert" style={{ ...CARD, padding: '24px 28px' }}>
+        <p style={{ ...FONT, fontSize: 14, fontWeight: 600, color: '#9A3A2A', margin: '0 0 4px' }}>The email builder could not load your drafts.</p>
+        <p style={{ ...FONT, fontSize: 13, color: '#747474', margin: '0 0 14px' }}>{loadError}</p>
+        <button onClick={() => { setLoadError(null); setAttempt(a => a + 1) }} style={BTN_DARK}>Try again</button>
+      </div>
+    )
   }
 
   if (emails === null) return <p style={{ ...FONT, fontSize: 13, color: '#747474' }}>Loading…</p>
