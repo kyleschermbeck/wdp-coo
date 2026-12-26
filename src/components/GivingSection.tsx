@@ -16,7 +16,7 @@ export function GivingSection({ giving }: { giving: GivingSummary | null | undef
     <div className="bg-white rounded-xl border border-mushroom/50 p-6" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
         <h2 className="text-xs font-semibold uppercase tracking-widest text-ink" style={{ ...FONT, letterSpacing: '0.12em', margin: 0 }}>Giving · 1 Million Jars</h2>
-        <span style={{ fontSize: 11, color: MUTED, ...FONT }}>Set aside from orders in this period · given quarterly</span>
+        <span style={{ fontSize: 11, color: MUTED, ...FONT }}>Set aside from orders in this period · paid end of March and September, starting 2027</span>
       </div>
       {giving === undefined ? <p style={{ fontSize: 13, color: MUTED, margin: 0, ...FONT }}>Loading giving…</p>
         : giving === null ? <p style={{ fontSize: 13, color: '#C27A54', margin: 0, ...FONT }}>Giving could not load.</p>

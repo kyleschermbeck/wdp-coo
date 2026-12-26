@@ -4,7 +4,7 @@ import { etDay } from './dateRange'
 // Direct-site orders give $1 a jar to the cause the customer chose.
 // Wholesale (Faire and direct wholesale) gives a smaller amount a jar, set by Finny and Kyle:
 //   25 cents a jar until the end of 2026, then 50 cents a jar from 2027-01-01 (Kyle, 2026-12-23).
-// Giving is paid quarterly, so the step lands on a quarter start.
+// Gifts are paid at the end of March and September, starting 2027 (Kyle, 2026-12-26). The rate step is on January 1.
 
 export const DIRECT_PER_JAR = 1
 
