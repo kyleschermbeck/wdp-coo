@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { amazonCartUrl, fullUrl, storeName, suggestPacks } from '@/lib/reorder'
 import { OrderMarginPanel } from '@/components/OrderMarginPanel'
 import { OrderName, orderLabel, refreshOrderNames, useOrderNames } from '@/components/OrderName'
 import type { OrderMargin } from '@/lib/orderMargin'
@@ -1024,6 +1025,31 @@ const EMPTY_FORM: NewSupplyForm = {
   category: 'product', active: true,
 }
 
+// What to order for one ingredient or packaging supply. Ingredients are counted in containers, packaging in units.
+function reorderFor(supplyId: number | null, ingredients: SupplyLevel[] | null, packaging: PackagingLevel[] | null, orders: SupplyOrder[] | null) {
+  if (supplyId == null) return null
+  const pending = (orders ?? [])
+    .filter(o => o.status !== 'delivered' && o.status !== 'skipped')
+    .flatMap(o => o.items)
+    .filter(i => i.supply_id === supplyId && !i.shopify_product_id && i.delivered !== 1)
+    .reduce((n, i) => n + Number(i.qty), 0)
+  const ing = ingredients?.find(x => x.id === supplyId)
+  if (ing) {
+    const size = ing.tbsp_per_container ?? 0
+    const have = { needed: ing.tbsp_needed, onHand: ing.tbsp_on_hand ?? 0, onOrder: pending * size, monthly: ing.tbsp_monthly }
+    const packs = suggestPacks({ ...have, packSize: size, minStock: 0.25 * size })
+    return { ...have, packs, known: size > 0, unit: 'tbsp', pack: 'container', qty: packs, perQty: 1, url: ing.order_url }
+  }
+  const pkg = packaging?.find(x => x.id === supplyId)
+  if (pkg) {
+    const size = Number(pkg.units_per_package ?? 0)
+    const have = { needed: pkg.units_needed, onHand: pkg.units_on_hand, onOrder: pending, monthly: pkg.units_monthly }
+    const packs = suggestPacks({ ...have, packSize: size, minStock: 24 })
+    return { ...have, packs, known: size > 0, unit: 'units', pack: 'case', qty: packs * size, perQty: size || 1, url: pkg.order_url }
+  }
+  return null
+}
+
 function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, supplyOrders, onAdd, onUpdate, onDelete, onSupplyLevelChange, orderSidebarId, setOrderSidebarId, deliverState, setDeliverState, onSaveDelivery, savingDelivery, setManualOrderFor, onDeleteOrder, onTbspBreakdown }: {
   supplies: Supply[]
   supplyLevels: SupplyLevel[] | null
@@ -1443,7 +1469,7 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
                           title="Manually add on-order entry"
                           style={{ fontSize: 10, fontWeight: 600, padding: '2px 7px', borderRadius: 999, background: 'transparent', color: '#a0a0a0', border: '1px solid rgba(160,160,160,0.3)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, ...FONT }}
                         >
-                          <PackagePlus size={10} /> Order
+                          <PackagePlus size={10} /> Order{ingNeedsAttention(sl) && (reorderFor(sl.id, supplyLevels, packagingLevels, supplyOrders)?.packs ?? 0) > 0 ? ` ${reorderFor(sl.id, supplyLevels, packagingLevels, supplyOrders)!.packs}` : ''}
                         </button>
                       </div>
                     </td>
@@ -1675,7 +1701,7 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
                             <span style={SB_VAL}>{supply.vendor || '—'}</span>
                           </div>
                           {supply.order_url && (
-                            <a href={supply.order_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 600, color: '#3d7684', textDecoration: 'none', background: 'rgba(61,118,132,0.08)', padding: '5px 10px', borderRadius: 6, ...FONT }}>
+                            <a href={fullUrl(supply.order_url)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 600, color: '#3d7684', textDecoration: 'none', background: 'rgba(61,118,132,0.08)', padding: '5px 10px', borderRadius: 6, ...FONT }}>
                               Order ↗
                             </a>
                           )}
@@ -1881,7 +1907,7 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
                         {pl.vendor && <div style={{ fontSize: 11, color: '#747474', ...FONT }}>{pl.vendor}</div>}
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
                           {pl.order_url && (
-                            <a href={pl.order_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 10.5, fontWeight: 600, color: '#3d7684', textDecoration: 'none', ...FONT }}>Order ↗</a>
+                            <a href={fullUrl(pl.order_url)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 10.5, fontWeight: 600, color: '#3d7684', textDecoration: 'none', ...FONT }}>Order ↗</a>
                           )}
                           {(() => {
                             const pending = supplyOrders?.filter(o => o.status !== 'delivered' && o.items.some(i => i.supply_id === pl.id)) ?? []
@@ -1897,7 +1923,7 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
                             title="Manually add on-order entry"
                             style={{ fontSize: 10, fontWeight: 600, padding: '2px 7px', borderRadius: 999, background: 'transparent', color: '#a0a0a0', border: '1px solid rgba(160,160,160,0.3)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 3, ...FONT }}
                           >
-                            <PackagePlus size={10} /> Order
+                            <PackagePlus size={10} /> Order{pkgNeedsAttention(pl) && (reorderFor(pl.id, supplyLevels, packagingLevels, supplyOrders)?.packs ?? 0) > 0 ? ` ${reorderFor(pl.id, supplyLevels, packagingLevels, supplyOrders)!.packs}` : ''}
                           </button>
                         </div>
                       </td>
@@ -2147,7 +2173,7 @@ function SuppliesTab({ supplies, supplyLevels, packagingLevels, labelInventory, 
                   <td data-label="Vendor" style={{ ...TD, color: '#747474' }}>{s.vendor ?? '—'}</td>
                   <td data-label="Order Link" style={TD}>
                     {s.order_url
-                      ? <a href={s.order_url} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 600, color: '#3d7684', textDecoration: 'none', ...FONT }}>Order ↗</a>
+                      ? <a href={fullUrl(s.order_url)} target="_blank" rel="noopener noreferrer" style={{ fontSize: 12, fontWeight: 600, color: '#3d7684', textDecoration: 'none', ...FONT }}>Order ↗</a>
                       : <span style={{ color: '#747474' }}>—</span>}
                   </td>
                   <td data-label="Units" style={TD}>{s.total_servings ? s.total_servings.toLocaleString() : '—'}</td>
@@ -2572,6 +2598,7 @@ interface SupplyLevel {
   tbsp_per_container: number | null
   tbsp_on_hand: number | null
   tbsp_needed: number
+  tbsp_monthly: number
   missing_data: boolean
   updated_at: string | null
 }
@@ -2585,6 +2612,7 @@ interface PackagingLevel {
   units_per_package: number | null
   units_on_hand: number
   units_needed: number
+  units_monthly: number
 }
 
 interface LabelInventoryRow {
@@ -3192,7 +3220,8 @@ export default function InventoryPage() {
             savingDelivery={savingDelivery}
             setManualOrderFor={(val) => {
               setManualOrderFor(val)
-              setManualOrderForm({ vendor: val.vendor ?? '', description: val.name, qty: '', expectedDelivery: '' })
+              const help = val.shopifyProductId ? null : reorderFor(val.supplyId, supplyLevels, packagingLevels, supplyOrders)
+              setManualOrderForm({ vendor: val.vendor ?? '', description: val.name, qty: help && help.qty > 0 ? String(help.qty) : '', expectedDelivery: '' })
               setManualOrderDupes(null)
             }}
             onDeleteOrder={deleteOrder}
@@ -3764,6 +3793,46 @@ export default function InventoryPage() {
                   <p style={{ fontSize: 11.5, color: '#747474', margin: '6px 0 0', ...FONT }}>Add anyway to track a separate shipment?</p>
                 </div>
               )}
+              {(() => {
+                if (manualOrderFor.shopifyProductId) return null
+                const help = reorderFor(manualOrderFor.supplyId, supplyLevels, packagingLevels, supplyOrders)
+                const url = help?.url || supplies.find(x => x.id === manualOrderFor.supplyId)?.order_url || null
+                const typed = parseFloat(manualOrderForm.qty)
+                const cartQty = Math.max(1, Math.ceil(typed > 0 ? typed / (help?.perQty ?? 1) : (help?.packs ?? 1)))
+                const cart = amazonCartUrl(url, cartQty)
+                const n = (v: number) => (Math.round(v * 10) / 10).toLocaleString('en-US')
+                const btn: React.CSSProperties = { display: 'block', textAlign: 'center', padding: '10px 0', borderRadius: 8, fontSize: 13, fontWeight: 600, textDecoration: 'none', ...FONT }
+                return (
+                  <div style={{ border: '1px solid rgba(216,210,198,0.8)', borderRadius: 12, padding: 14, background: '#FAF9F6', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {help?.known && (
+                      <div>
+                        <p style={{ margin: 0, fontSize: 15, fontWeight: 700, color: '#2C2C2C', ...FONT }}>
+                          {help.packs > 0 ? `Suggested: ${help.packs} ${help.pack}${help.packs === 1 ? '' : 's'}` : 'You have enough for now'}
+                          {help.packs > 0 && help.perQty > 1 ? ` (${n(help.qty)} ${help.unit})` : ''}
+                        </p>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 6, marginTop: 8 }}>
+                          {([['Open orders', help.needed], ['A month', help.monthly], ['On hand', help.onHand], ['On order', help.onOrder]] as const).map(([label, v]) => (
+                            <div key={label} style={{ background: '#fff', borderRadius: 8, padding: '6px 4px', textAlign: 'center' }}>
+                              <div style={{ fontSize: 14, fontWeight: 700, color: '#2C2C2C', ...FONT }}>{n(v)}</div>
+                              <div style={{ fontSize: 9.5, color: '#747474', ...FONT }}>{label}</div>
+                            </div>
+                          ))}
+                        </div>
+                        <p style={{ margin: '6px 0 0', fontSize: 11, color: '#747474', ...FONT }}>In {help.unit}. Covers open orders plus a month of recent use.</p>
+                      </div>
+                    )}
+                    {url ? (
+                      <>
+                        {cart && <a href={cart} target="_blank" rel="noopener noreferrer" style={{ ...btn, background: '#F0D77A', color: '#2C2C2C' }}>Add {cartQty} to Amazon cart ↗</a>}
+                        <a href={fullUrl(url)} target="_blank" rel="noopener noreferrer" style={{ ...btn, border: '1px solid #D8D2C6', background: '#fff', color: '#2C2C2C' }}>Open on {storeName(url)} ↗</a>
+                        <p style={{ margin: 0, fontSize: 11, color: '#747474', ...FONT }}>{cart ? 'Amazon asks you to confirm. ' : ''}Nothing is bought here. After you order, Save below to track it.</p>
+                      </>
+                    ) : (
+                      <p style={{ margin: 0, fontSize: 12, color: '#747474', ...FONT }}>No order link saved. Add one to this supply in the supply catalog.</p>
+                    )}
+                  </div>
+                )
+              })()}
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'rgba(116,116,116,0.7)', display: 'block', marginBottom: 5, ...FONT }}>Vendor</label>
                 <input value={manualOrderForm.vendor} onChange={e => setManualOrderForm(p => ({ ...p, vendor: e.target.value }))} placeholder="e.g. Amazon, Uline…" style={{ width: '100%', fontSize: 13, padding: '9px 11px', border: '1px solid #D8D2C6', borderRadius: 8, outline: 'none', boxSizing: 'border-box', ...FONT }} />

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { openJars } from '@/lib/openJars'
+import { monthlyJars } from '@/lib/monthlyUse'
 
 interface SupplyRow {
   id: number
@@ -22,16 +24,6 @@ interface IngredientRow {
   tbsp: number
 }
 
-interface OrderRow {
-  line_items: string
-}
-
-interface LineItem {
-  product_id: number
-  fulfillable_quantity: number
-  quantity: number
-}
-
 interface ProductStock {
   shopify_id: string
   inventory_quantity: number
@@ -46,24 +38,6 @@ export async function GET() {
      FROM supplies WHERE category = 'product' AND active = 1
      ORDER BY name`, args: []})).rows as unknown as SupplyRow[]
 
-  // Aggregate jars needed per product from unfulfilled orders
-  const orders = (await db.execute({sql: `
-    SELECT line_items FROM shopify_orders
-    WHERE fulfillment_status IS NULL OR fulfillment_status IN ('unfulfilled', 'partial')
-  `, args: []})).rows as unknown as OrderRow[]
-
-  const jarsNeeded: Record<string, number> = {}
-  for (const order of orders) {
-    let items: LineItem[] = []
-    try { items = JSON.parse(order.line_items) } catch { continue }
-    for (const item of items) {
-      const qty = item.fulfillable_quantity ?? item.quantity ?? 0
-      if (!qty) continue
-      const pid = String(item.product_id)
-      jarsNeeded[pid] = (jarsNeeded[pid] ?? 0) + qty
-    }
-  }
-
   // Get current inventory quantities to compute jars still to pack
   const products = (await db.execute({sql: `SELECT shopify_id, inventory_quantity FROM shopify_products WHERE status != 'archived'`, args: []})).rows as unknown as ProductStock[]
 
@@ -72,9 +46,8 @@ export async function GET() {
 
   // jars still to pack = max(0, needed - on_hand); inventoryQty IS the absolute jar count
   const jarsToPack: Record<string, number> = {}
-  for (const [pid, needed] of Object.entries(jarsNeeded)) {
-    const inventoryQty = stockMap[pid] ?? 0
-    jarsToPack[pid] = Math.max(0, needed - inventoryQty)
+  for (const [pid, needed] of Object.entries(await openJars())) {
+    jarsToPack[pid] = Math.max(0, needed - Math.max(0, stockMap[pid] ?? 0))
   }
 
   // All ingredients for all products
@@ -88,6 +61,10 @@ export async function GET() {
     if (!jars) continue
     tbspNeeded[ing.supply_id] = (tbspNeeded[ing.supply_id] ?? 0) + jars * ing.tbsp
   }
+
+  const monthly = await monthlyJars(db)
+  const tbspMonthly: Record<number, number> = {}
+  for (const ing of ingredients) tbspMonthly[ing.supply_id] = (tbspMonthly[ing.supply_id] ?? 0) + (monthly[ing.shopify_product_id] ?? 0) * ing.tbsp
 
   const result = supplies.map(s => {
     const totalOz = (s.package_weight ?? 0) * 16 + (s.package_extra_oz ?? 0)
@@ -106,6 +83,7 @@ export async function GET() {
       tbsp_per_container: tbspPerContainer,
       tbsp_on_hand: tbspOnHand,
       tbsp_needed: needed,
+      tbsp_monthly: tbspMonthly[s.id] ?? 0,
       missing_data: missingData,
       updated_at: s.updated_at ?? null,
     }

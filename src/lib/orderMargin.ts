@@ -123,7 +123,7 @@ export async function loadMarginContext(db: Client): Promise<MarginContext> {
   return ctx
 }
 
-function expandJars(ctx: MarginContext, items: ShipLineItem[]) {
+export function expandJars(ctx: MarginContext, items: ShipLineItem[]) {
   const jars: Record<string, number> = {}
   const add = (sid: string, q: number) => { if (sid && q > 0) jars[sid] = (jars[sid] ?? 0) + q }
   for (const item of items) {

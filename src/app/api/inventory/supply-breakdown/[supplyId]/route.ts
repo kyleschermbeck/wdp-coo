@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { openJars } from '@/lib/openJars'
 
 interface IngredientRow {
   shopify_product_id: string
@@ -7,25 +8,11 @@ interface IngredientRow {
   tbsp: number
 }
 
-interface LineItem {
-  product_id: number
-  fulfillable_quantity: number
-  quantity: number
-}
-
-interface OrderRow {
-  line_items: string
-}
-
 interface ProductStock {
   shopify_id: string
   inventory_quantity: number
 }
 
-interface LabeledJarsRow {
-  shopify_product_id: string
-  qty: number
-}
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ supplyId: string }> }) {
   const { supplyId } = await params
@@ -45,32 +32,13 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ supply
 
   if (rows.length === 0) return NextResponse.json({ supply: supply.name, items: [] })
 
-  // Compute jars to pack per product (same logic as supply-levels)
-  const orders = (await db.execute({sql: `
-    SELECT line_items FROM shopify_orders
-    WHERE fulfillment_status IS NULL OR fulfillment_status IN ('unfulfilled', 'partial')
-  `, args: []})).rows as unknown as OrderRow[]
-
-  const jarsNeeded: Record<string, number> = {}
-  for (const order of orders) {
-    let items: LineItem[] = []
-    try { items = JSON.parse(order.line_items) } catch { continue }
-    for (const item of items) {
-      const qty = item.fulfillable_quantity ?? item.quantity ?? 0
-      if (!qty) continue
-      const pid = String(item.product_id)
-      jarsNeeded[pid] = (jarsNeeded[pid] ?? 0) + qty
-    }
-  }
-
   const products = (await db.execute({sql: `SELECT shopify_id, inventory_quantity FROM shopify_products WHERE status != 'archived'`, args: []})).rows as unknown as ProductStock[]
   const stockMap: Record<string, number> = {}
   for (const p of products) stockMap[p.shopify_id] = p.inventory_quantity
 
   const jarsToPack: Record<string, number> = {}
-  for (const [pid, needed] of Object.entries(jarsNeeded)) {
-    const inventoryQty = stockMap[pid] ?? 0
-    jarsToPack[pid] = Math.max(0, needed - inventoryQty)
+  for (const [pid, needed] of Object.entries(await openJars())) {
+    jarsToPack[pid] = Math.max(0, needed - Math.max(0, stockMap[pid] ?? 0))
   }
 
   const items = rows
