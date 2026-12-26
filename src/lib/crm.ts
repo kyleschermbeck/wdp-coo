@@ -161,8 +161,8 @@ export const today = () => etDay(Date.now())
 export const AGENT_NAME: Record<string, string> = { 'chief-of-staff': 'Rosemary', cso: 'Sal', cmo: 'Marti', coo: 'Ollie', cfo: 'Finny', cto: 'Tess', 'customer-officer': 'Cassie', 'creative-director': 'Cleo' }
 
 // ─── Follow-up rules (revenue plan Q7, approved 2026-12-04) ──────────────────
-// Contacted: follow up at about day 5, then about day 12; with no reply after that, move to Not now
-// and try again in 90 days. After a visit: one follow-up email 2 days later with the gift sheet.
+// Contacted: follow up 5 days after the first message is sent, then 7 days after that follow-up is sent; with no reply
+// after that, move to Not now and try again in 90 days. After a visit: one follow-up email 2 days later with the gift sheet.
 
 export interface FollowUp { next_follow_up: string | null; follow_up_note: string | null; follow_up_step: number }
 
@@ -181,13 +181,12 @@ export function followUpForStage(stage: Stage, on: string, kind: Account['kind']
   }
 }
 
-/** The next follow-up after Kyle marks a follow-up as sent while the account is still Contacted. */
-export function followUpAfterSent(a: Pick<Account, 'contacted_on' | 'follow_up_step'>, on: string): FollowUp {
-  const start = a.contacted_on && isDay(a.contacted_on) ? a.contacted_on : on
-  if (a.follow_up_step <= 1) {
-    const day12 = addDays(start, 12)
-    return { next_follow_up: day12 > on ? day12 : addDays(on, 7), follow_up_note: 'Second follow-up (day 12)', follow_up_step: 2 }
-  }
+/**
+ * The next follow-up after Kyle marks a follow-up as sent while the account is still Contacted. Counted from the day
+ * he sent it, never from the first touch, so running late cannot put the next one tomorrow or in the past (Kyle, 2026-12-26).
+ */
+export function followUpAfterSent(a: Pick<Account, 'follow_up_step'>, on: string): FollowUp {
+  if (a.follow_up_step <= 1) return { next_follow_up: addDays(on, 7), follow_up_note: 'Second follow-up', follow_up_step: 2 }
   return { next_follow_up: addDays(on, 7), follow_up_note: 'No reply after two follow-ups: move to Not now?', follow_up_step: 3 }
 }
 
@@ -444,7 +443,7 @@ const NO_IG = { ig_text: null, ig_why: null, ig_by: null, ig_on: null }
 export interface DraftIn { text?: string; subject?: string; channel?: string; why?: string; followups?: string[] }
 
 const FU_COLS = { email: ['fu_email_1', 'fu_email_2'], instagram: ['fu_ig_1', 'fu_ig_2'] } as const
-const FU_DAY = ['day 5', 'day 12']
+const FU_DAY = ['5 days after the first message', '7 days after follow-up 1']
 
 /** Stores the pre-written follow-ups for one channel (email or Instagram). Nothing is sent or shown until the first message is sent. */
 export async function setFollowUps(db: Client, id: number, channel: string, list: unknown, by: string) {

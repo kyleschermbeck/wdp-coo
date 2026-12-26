@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from 'react'
 import { STAGE_LABEL, type Account, type LogEntry } from '@/lib/crm'
-import { addDays } from '@/lib/dateRange'
 import { fmtDay } from './shared'
 
 // The account page's picture of where a conversation stands (Kyle, 2026-12-14): what has happened (greyed),
@@ -36,7 +35,7 @@ function planned(a: Account): Planned[] {
   switch (a.stage) {
     case 'prospect': return [
       { when: '5 days after you send', title: 'Follow-up 1', texts: first },
-      { when: '12 days after you send', title: 'Follow-up 2', texts: second },
+      { when: '7 days after Follow-up 1', title: 'Follow-up 2', texts: second },
       decide,
     ]
     case 'contacted': {
@@ -44,7 +43,7 @@ function planned(a: Account): Planned[] {
       if (a.follow_up_step === 2) return [decide]
       return [
         ...(first.length ? [{ when: 'Next', title: 'Follow-up 1', texts: first }] : []),
-        { when: a.contacted_on ? fmtDay(addDays(a.contacted_on, 12)) : 'Day 12', title: 'Follow-up 2', texts: second },
+        { when: '7 days after you send Follow-up 1', title: 'Follow-up 2', texts: second },
         decide,
       ]
     }
@@ -55,7 +54,7 @@ function planned(a: Account): Planned[] {
     case 'sample_visit': return [{ when: 'After a first order', title: 'Reorder note, 30 days later' }]
     case 'first_order':
     case 'repeat': return a.kind === 'business' ? [{ when: 'After their next order', title: 'The 30-day reorder note starts again' }] : []
-    case 'not_now': return [{ when: 'After you try again', title: 'Follow-ups on day 5 and day 12' }]
+    case 'not_now': return [{ when: 'After you try again', title: 'Two follow-ups again, 5 days and then 7 days apart' }]
     default: return []
   }
 }
