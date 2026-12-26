@@ -354,6 +354,41 @@ button.box.tick:focus-visible { outline: 2px solid var(--fg); outline-offset: 2p
 .ttrack i { display: block; width: 100%; max-width: 20px; background: var(--ink); opacity: .45; border-radius: 4px 4px 0 0; transform-origin: bottom; animation: grow .6s ease both; }
 .tbar:last-child .ttrack i, .tbar:hover .ttrack i { opacity: 1; }
 .tbar em { font-style: normal; font-size: 10px; color: var(--muted); }
+/* Bars are buttons: click one for that month's details (Kyle, 2026-12-26) */
+button.tbar { background: none; border: 0; margin: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; border-radius: 6px; }
+button.tbar:hover { background: var(--hover); }
+button.tbar.on .ttrack i { opacity: 1; }
+button.tbar.on em { font-weight: 700; color: var(--fg); }
+.trend-portal { --ink: var(--fg); }
+.trend-portal.money { --ink: #6B5A10; }
+.trend-portal.direct { --ink: #C14B3A; }
+.trend-portal.wholesale { --ink: #3C6A28; }
+.trend-portal .tk-side { animation: slidein .25s ease both; }
+.tbars b { font-size: 10px; font-weight: 600; min-height: 13px; }
+.tbars.big .ttrack { height: 90px; }
+.tbars.big .tbar:last-child .ttrack i { opacity: .45; }
+.tbars.big .tbar.on .ttrack i, .tbars.big .tbar:hover .ttrack i { opacity: 1; }
+.tbars.weeks .ttrack { height: 56px; }
+.tbars.weeks .ttrack i { opacity: .8; }
+.td-note { margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+.td-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
+.td-tiles > div, .td-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; }
+.td-tiles b { display: block; font-size: 18px; font-weight: 600; }
+.td-tiles span { font-size: 11px; color: var(--muted); }
+.td-card { margin-bottom: 8px; animation: rise .3s ease both; }
+.td-card h5 { margin: 0 0 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.td-card .tbars { margin: 0; }
+.td-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; font-size: 12.5px; margin-bottom: 8px; }
+.td-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.td-val { font-weight: 600; }
+.td-line { grid-column: 1 / -1; height: 5px; border-radius: 999px; background: var(--sel); overflow: hidden; }
+.td-line i { display: block; height: 100%; background: var(--ink); border-radius: 999px; transform-origin: left; animation: fill .5s ease both; }
+.td-order { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 12.5px; }
+.td-order > span { min-width: 0; }
+.td-order b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.td-order small { display: block; font-size: 11px; color: var(--muted); }
+.td-amt { text-align: right; white-space: nowrap; }
+@keyframes slidein { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .focus-card p { margin: 0 0 8px; font-size: 13.5px; font-weight: 500; line-height: 1.4; }
 .focus-link { margin-top: auto; display: flex; align-items: center; gap: 8px; text-decoration: none; color: inherit; }
 .focus-link .prog-row { flex: 1; margin: 0; }
@@ -390,6 +425,6 @@ button.box.tick:focus-visible { outline: 2px solid var(--fg); outline-offset: 2p
   .focus, .next-grid, .more-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .focus-card, .next-grid > *, .ttrack i, .prog-track i { animation: none; }
+  .focus-card, .next-grid > *, .ttrack i, .prog-track i, .trend-portal .tk-side, .td-card, .td-line i { animation: none; }
   .next-grid > .wi-row, .next-grid .fu > summary, .more-grid > .wi-row { transition: none; }
 }

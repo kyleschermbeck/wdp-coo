@@ -100,7 +100,7 @@ export default async function TodayPage() {
                 return (
                   <div className={`focus-card ${t?.area ?? ''}`} key={p.id}>
                     <h4>{p.title}</h4>
-                    {t && trend && <TrendBars trend={trend[t.key]} unit={t.unit} money={t.money} />}
+                    {t && trend && <TrendBars trend={trend[t.key]} unit={t.unit} money={t.money} title={p.title} area={t.area} />}
                     <p>{p.nextStep ?? p.why}</p>
                     {p.action?.num && (
                       <Link className="focus-link" href={`/work/${p.action.num}`}>
