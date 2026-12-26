@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getDb } from '@/lib/db'
+import { studioDb } from '@/lib/studioDb'
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const db = await getDb()
+  const db = await studioDb()
   const row = (await db.execute({ sql: `SELECT * FROM studio_emails WHERE id = ?`, args: [Number(id)] })).rows[0]
   if (!row) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json(row)
@@ -11,7 +11,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
 
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const db = await getDb()
+  const db = await studioDb()
   const body = await req.json() as { name?: string; subject?: string; preheader?: string; blocks?: unknown }
   if (!Array.isArray(body.blocks)) return NextResponse.json({ error: 'blocks must be a list' }, { status: 400 })
   const r = await db.execute({
@@ -25,7 +25,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 
 export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const db = await getDb()
+  const db = await studioDb()
   await db.execute({ sql: `DELETE FROM studio_emails WHERE id = ?`, args: [Number(id)] })
   return NextResponse.json({ ok: true })
 }

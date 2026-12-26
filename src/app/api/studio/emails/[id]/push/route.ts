@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { getDb } from '@/lib/db'
+import { studioDb } from '@/lib/studioDb'
 import { getKlaviyoConfig, pushKlaviyoTemplate } from '@/lib/klaviyo'
 import { brandCheck, renderEmail, renderText, type EmailBlock } from '@/lib/studioEmail'
 
@@ -10,7 +10,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const body = await req.json().catch(() => ({})) as { confirm?: boolean }
   if (body.confirm !== true) return NextResponse.json({ error: 'Confirmation required. This creates a draft template in Klaviyo. It sends nothing.' }, { status: 400 })
 
-  const db = await getDb()
+  const db = await studioDb()
   const config = await getKlaviyoConfig(db)
   if (!config?.api_key) return NextResponse.json({ error: 'Klaviyo is not connected. Connect it in Settings first.' }, { status: 400 })
 
