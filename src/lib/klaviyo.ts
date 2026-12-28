@@ -532,10 +532,14 @@ export async function pushKlaviyoTemplate(
   apiKey: string,
   params: { name: string; html: string; text?: string; existingId?: string | null }
 ): Promise<{ template_id: string; updated: boolean }> {
-  const attributes = { name: params.name, editor_type: 'CODE', html: params.html, text: params.text ?? '' }
+  // Emails with marked text areas are saved so they can also be edited in Klaviyo's drag-and-drop editor.
+  const editor_type = params.html.includes('data-klaviyo-region="true"') ? 'USER_DRAGGABLE' : 'CODE'
+  const attributes = { name: params.name, editor_type, html: params.html, text: params.text ?? '' }
+  const headers = { revision: '2024-10-15' }
   if (params.existingId) {
     const res = await klaviyoFetch(apiKey, `/templates/${params.existingId}/`, {
       method: 'PATCH',
+      headers,
       body: JSON.stringify({ data: { type: 'template', id: params.existingId, attributes: { name: params.name, html: params.html, text: params.text ?? '' } } }),
     })
     if (res.ok) return { template_id: params.existingId, updated: true }
@@ -544,9 +548,25 @@ export async function pushKlaviyoTemplate(
   }
   const res = await klaviyoFetch(apiKey, '/templates/', {
     method: 'POST',
+    headers,
     body: JSON.stringify({ data: { type: 'template', attributes } }),
   })
   if (!res.ok) throw new Error(`Klaviyo refused the template (${res.status}): ${(await res.text()).slice(0, 300)}`)
   const data = await res.json() as { data: { id: string } }
   return { template_id: data.data.id, updated: false }
+}
+
+/** Adds a PNG to Klaviyo's image library and returns its address, for the drawn campaign banner. */
+export async function uploadKlaviyoImage(apiKey: string, name: string, png: Uint8Array<ArrayBuffer>): Promise<string> {
+  const form = new FormData()
+  form.append('file', new Blob([png], { type: 'image/png' }), 'campaign-banner.png')
+  form.append('name', name)
+  const res = await fetch(`${KLAVIYO_API}/image-upload/`, {
+    method: 'POST',
+    headers: { Authorization: `Klaviyo-API-Key ${apiKey}`, revision: '2024-10-15', Accept: 'application/json' },
+    body: form,
+  })
+  if (!res.ok) throw new Error(`Klaviyo refused the banner image (${res.status}): ${(await res.text()).slice(0, 300)}`)
+  const data = await res.json() as { data: { attributes: { image_url: string } } }
+  return data.data.attributes.image_url
 }

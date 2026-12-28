@@ -16,7 +16,7 @@ export const GIVING_CLAIM = '$1 from every jar ordered directly at weeknightdinn
 
 export type BlockType =
   | 'announcement' | 'header' | 'hero' | 'text' | 'button' | 'productCard' | 'productGrid'
-  | 'recipeCard' | 'giving' | 'divider' | 'footer'
+  | 'recipeCard' | 'giving' | 'divider' | 'footer' | 'banner' | 'photo' | 'signoff'
 
 export interface EmailBlock {
   id: string
@@ -25,7 +25,7 @@ export interface EmailBlock {
   [field: string]: string
 }
 
-export interface FieldDef { key: string; label: string; kind: 'text' | 'textarea' | 'url' | 'color'; hint?: string }
+export interface FieldDef { key: string; label: string; kind: 'text' | 'textarea' | 'url' | 'color' | 'image'; hint?: string }
 export interface BlockDef {
   type: BlockType
   label: string
@@ -37,6 +37,31 @@ export interface BlockDef {
 const accentOptions = 'Oatmilk, Cream, Citrus, Butter, Thyme, Sage, Mushroom'
 
 export const BLOCK_DEFS: BlockDef[] = [
+  {
+    type: 'banner', label: 'Campaign banner', blurb: 'The confetti title graphic. Adding it gives the whole email your campaign look.',
+    fields: [
+      { key: 'kicker', label: 'Small line above', kind: 'text' },
+      { key: 'title', label: 'Big title', kind: 'text' },
+      { key: 'bold', label: 'Word to make bold (optional)', kind: 'text' },
+      { key: 'subtitle', label: 'Line below', kind: 'text' },
+      { key: 'imageUrl', label: 'Use my own graphic instead (optional)', kind: 'image', hint: 'Paste a Canva export link to replace the drawn banner.' },
+    ],
+    defaults: { kicker: 'From our kitchen', title: 'Your title here', bold: '', subtitle: '', imageUrl: '' },
+  },
+  {
+    type: 'photo', label: 'Photo', blurb: 'One large photo.',
+    fields: [
+      { key: 'imageUrl', label: 'Image URL', kind: 'image' },
+      { key: 'imageAlt', label: 'Image description', kind: 'text' },
+      { key: 'url', label: 'Link (optional)', kind: 'url' },
+    ],
+    defaults: { imageUrl: '', imageAlt: '', url: '' },
+  },
+  {
+    type: 'signoff', label: 'Sign-off', blurb: 'The closing line in italic.',
+    fields: [{ key: 'text', label: 'Text', kind: 'text' }],
+    defaults: { text: 'Talk soon!' },
+  },
   {
     type: 'announcement', label: 'Announcement bar', blurb: 'Thin black bar at the very top.',
     fields: [{ key: 'text', label: 'Text', kind: 'text' }],
@@ -50,7 +75,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   {
     type: 'hero', label: 'Hero', blurb: 'Big image, headline, one button.',
     fields: [
-      { key: 'imageUrl', label: 'Image URL', kind: 'url' },
+      { key: 'imageUrl', label: 'Image URL', kind: 'image' },
       { key: 'imageAlt', label: 'Image description', kind: 'text' },
       { key: 'eyebrow', label: 'Eyebrow', kind: 'text' },
       { key: 'headline', label: 'Headline', kind: 'text' },
@@ -80,7 +105,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   {
     type: 'productCard', label: 'Product card', blurb: 'One blend with a photo and a line about it.',
     fields: [
-      { key: 'imageUrl', label: 'Image URL', kind: 'url' },
+      { key: 'imageUrl', label: 'Image URL', kind: 'image' },
       { key: 'name', label: 'Blend name', kind: 'text' },
       { key: 'descriptor', label: 'Flavor words', kind: 'text', hint: 'Word • Word • Word' },
       { key: 'blurb', label: 'One line', kind: 'text' },
@@ -91,10 +116,10 @@ export const BLOCK_DEFS: BlockDef[] = [
   {
     type: 'productGrid', label: 'Product grid (2 across)', blurb: 'Two blends side by side. Stacks on phones.',
     fields: [
-      { key: 'aImage', label: 'Left image URL', kind: 'url' },
+      { key: 'aImage', label: 'Left image URL', kind: 'image' },
       { key: 'aName', label: 'Left blend name', kind: 'text' },
       { key: 'aUrl', label: 'Left link', kind: 'url' },
-      { key: 'bImage', label: 'Right image URL', kind: 'url' },
+      { key: 'bImage', label: 'Right image URL', kind: 'image' },
       { key: 'bName', label: 'Right blend name', kind: 'text' },
       { key: 'bUrl', label: 'Right link', kind: 'url' },
     ],
@@ -103,7 +128,7 @@ export const BLOCK_DEFS: BlockDef[] = [
   {
     type: 'recipeCard', label: 'Recipe card', blurb: 'A recipe photo, title and a View recipe link.',
     fields: [
-      { key: 'imageUrl', label: 'Recipe photo URL', kind: 'url' },
+      { key: 'imageUrl', label: 'Recipe photo URL', kind: 'image' },
       { key: 'label', label: 'Small label', kind: 'text' },
       { key: 'title', label: 'Recipe title', kind: 'text' },
       { key: 'url', label: 'Recipe link', kind: 'url' },
@@ -140,6 +165,29 @@ export function newBlock(type: BlockType): EmailBlock {
 export function starterBlocks(): EmailBlock[] {
   return (['announcement', 'header', 'hero', 'text', 'button', 'giving', 'footer'] as BlockType[]).map(newBlock)
 }
+
+/** An email in the layout of the campaigns sent from Klaviyo. */
+export function campaignStarter(): EmailBlock[] {
+  const make = (type: BlockType, fields: Record<string, string> = {}): EmailBlock => ({ ...newBlock(type), ...fields })
+  return [
+    make('header'),
+    make('banner'),
+    make('photo'),
+    make('text', { heading: 'Your headline goes here.', body: 'Hi there,\n\nWrite your message here.' }),
+    make('button', { text: 'Shop the blends', url: `${SITE}/collections/spice-blends` }),
+    make('productGrid', { aName: '', bName: '' }),
+    make('text', { heading: '', body: 'Anything else you want to say.\n\nKyle' }),
+    make('photo'),
+    make('signoff'),
+    make('footer', { blurb: '' }),
+  ]
+}
+
+/** A campaign banner block switches the whole email to the campaign look. */
+export const isCampaign = (blocks: EmailBlock[]) => blocks.some(b => b.type === 'banner')
+
+/** Changes when the drawn banner would change, so an uploaded copy is only reused while it still matches. */
+export const bannerKey = (b: EmailBlock) => JSON.stringify([b.kicker, b.title, b.bold, b.subtitle])
 
 // ─── Rendering ───────────────────────────────────────────────────────────────────
 
@@ -272,17 +320,107 @@ export function renderBlock(b: EmailBlock): string {
   }
 }
 
+// ─── Campaign look ────────────────────────────────────────────────────────────
+// Colors, sizes and images are taken from the "From our House to Yours" campaign as it was sent.
+
+const KLAVIYO_IMG = 'https://cdn.klaviyomail.com/company/VJHmqh/images'
+const CAMPAIGN = {
+  page: '#F9F2F2', card: '#FBF0E3', ink: '#111111', lime: '#C9FF3F', sage: '#B2C489',
+  stripe: `${KLAVIYO_IMG}/ee74e583-db81-464d-b419-52c5c0ca32f7.png`,
+  logo: `${KLAVIYO_IMG}/634a8f9c-03cf-4998-ab53-5b691223596e.png`,
+  icons: 'https://cdn.klaviyomail.com/assets/email/buttons/black',
+}
+const JOST = `'Jost',Helvetica,Arial,sans-serif`
+
+function row(inner: string, pad: string, cell = ''): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" ${cell} style="padding:${pad};">${inner}</td></tr></table>`
+}
+
+// An area Kyle can also edit in Klaviyo's drag-and-drop editor.
+function region(html: string, pad: string, bg: string): string {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="wdp-pad" data-klaviyo-region="true" data-klaviyo-region-width-pixels="600" style="background-color:${bg};padding:${pad};text-align:left;"><div class="klaviyo-block klaviyo-text-block">${html}</div></td></tr></table>`
+}
+
+function picture(url: string, alt: string, width: number, radius = 0, link = ''): string {
+  const img = image(url, alt, width, radius)
+  return String(link ?? '').trim() ? `<a href="${href(link)}">${img}</a>` : img
+}
+
+function renderCampaignBlock(b: EmailBlock, bannerSrc: string): string {
+  switch (b.type) {
+    case 'header': {
+      const logo = String(b.logoUrl ?? '').trim() || CAMPAIGN.logo
+      return row(`<a href="${SITE}"><img src="${esc(logo)}" width="107" alt="Weeknight Dinner Party" style="display:block;border:0;width:107px;"></a>`, '20px 24px 8px 24px')
+    }
+    case 'banner': {
+      const own = String(b.imageUrl ?? '').trim()
+      const src = own || bannerSrc || (b.bannerKey === bannerKey(b) ? String(b.bannerUrl ?? '') : '')
+      const alt = [b.title, b.subtitle].filter(Boolean).join('. ')
+      if (src) return row(`<img src="${esc(src)}" width="600" alt="${esc(alt)}" style="display:block;width:100%;max-width:600px;height:auto;border:0;">`, '0')
+      const serif = `font-family:'Instrument Serif',${SERIF};font-style:italic;text-transform:uppercase;color:#081B30;`
+      return row(`<div style="${serif}font-size:18px;letter-spacing:2px;">${esc(b.kicker)}</div><div class="wdp-h1" style="${serif}font-size:52px;line-height:1.05;padding:8px 0;">${esc(b.title)}</div><div style="font-family:${JOST};font-weight:700;font-size:15px;color:#081B30;">${esc(b.subtitle)}</div>`, '22px 24px')
+    }
+    case 'photo':
+      return row(picture(b.imageUrl, b.imageAlt, 520, 0, b.url), '20px 40px')
+    case 'text': {
+      const p = `font-family:${JOST};font-weight:300;font-size:16px;line-height:1.75;color:${CAMPAIGN.ink};margin:0 0 20px 0;`
+      const head = b.heading ? `<h1 class="wdp-h1" style="font-family:${SERIF};font-style:italic;font-weight:700;font-size:64px;line-height:0.95;letter-spacing:-2px;color:${CAMPAIGN.ink};margin:0 0 32px 0;">${esc(b.heading)}</h1>` : ''
+      const body = esc(b.body).split(/\n{2,}/)
+        .map(t => `<p style="${p}">${t.replace(/\*\*(.+?)\*\*/g, '<strong style="font-weight:600;">$1</strong>').replace(/\n/g, '<br>')}</p>`)
+        .join('')
+      const custom = String(b.bg ?? '').trim().toLowerCase()
+      return region(head + body, '30px 64px 20px 64px', !custom || custom === 'cream' ? CAMPAIGN.card : bgColor(b.bg))
+    }
+    case 'button': {
+      const line = `<div style="border-top:2px solid ${CAMPAIGN.sage};font-size:1px;line-height:1px;">&nbsp;</div>`
+      const btn = `<a href="${href(b.url)}" style="display:inline-block;background-color:${CAMPAIGN.lime};border-radius:9px;color:#1B1B1A;font-family:${JOST};font-size:12px;font-weight:700;line-height:1;text-transform:uppercase;text-decoration:none;padding:15px 34px;">${esc(b.text)}</a>`
+      return row(line, '10px 30px') + row(btn, '9px 18px') + row(line, '10px 30px')
+    }
+    case 'productGrid': {
+      const cell = (img: string, name: string, url: string) =>
+        `<td class="wdp-col" width="50%" valign="top" align="center" style="padding:6px 9px;">${picture(img, name || 'Weeknight blend', 264, 12, url)}${name ? `<div style="font-family:${SERIF};font-style:italic;font-weight:700;font-size:22px;color:${CAMPAIGN.ink};padding-top:10px;">${esc(name)}</div>` : ''}</td>`
+      return row(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${cell(b.aImage, b.aName, b.aUrl)}${cell(b.bImage, b.bName, b.bUrl)}</tr></table>`, '8px 16px')
+    }
+    case 'signoff':
+      return region(`<p style="font-family:${SERIF};font-style:italic;font-weight:700;font-size:30px;line-height:1.3;color:${CAMPAIGN.ink};text-align:center;margin:0;">${esc(b.text)}</p>`, '10px 24px', CAMPAIGN.card)
+    case 'footer': {
+      const icon = (file: string, alt: string, url: string) => `<a href="${url}" style="display:inline-block;padding:0 6px;"><img src="${CAMPAIGN.icons}/${file}" width="32" alt="${alt}" style="width:32px;border:0;"></a>`
+      return row(icon('instagram_96.png', 'Instagram', 'http://www.instagram.com/weeknightdinnerparty') + icon('email_96.png', 'Email', 'mailto:hello@weeknightdinnerparty.com'), '12px 18px') +
+        row(`<div style="font-family:${JOST};font-size:12px;line-height:20px;color:${CAMPAIGN.ink};">${b.blurb ? `${esc(b.blurb)}<br>` : ''}No longer want to receive these emails? <a href="{% unsubscribe %}" style="color:#0000EE;">Unsubscribe</a>.<br>{{ organization.name }} &middot; {{ organization.full_address }}</div>`, '6px 24px 16px 24px')
+    }
+    default:
+      return renderBlock(b)
+  }
+}
+
+function campaignBody(blocks: EmailBlock[], bannerSrc: Record<string, string>): string {
+  const stripe = `<img src="${CAMPAIGN.stripe}" width="600" alt="" style="display:block;width:100%;max-width:600px;height:auto;border:0;">`
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${CAMPAIGN.page};"><tr><td align="center">
+<!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" align="center"><tr><td><![endif]-->
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;margin:0 auto;background-color:${CAMPAIGN.card};"><tr><td>
+${stripe}
+<div style="border-top:3px solid #FFFFFF;font-size:1px;line-height:1px;">&nbsp;</div>
+${blocks.map(b => renderCampaignBlock(b, bannerSrc[b.id] ?? '')).join('\n')}
+${stripe}
+</td></tr></table>
+<!--[if mso]></td></tr></table><![endif]-->
+</td></tr></table>`
+}
+
 export interface EmailMeta { subject: string; preheader: string }
 
 /** The whole email as one HTML document. Klaviyo fills the {{ }} and {% %} tags when it sends. */
-export function renderEmail(blocks: EmailBlock[], meta: EmailMeta, opts: { forPreview?: boolean } = {}): string {
+export function renderEmail(blocks: EmailBlock[], meta: EmailMeta, opts: { forPreview?: boolean; bannerSrc?: Record<string, string> } = {}): string {
   const pre = meta.preheader.trim()
-  let body = blocks.map(renderBlock).join('\n')
+  const campaign = isCampaign(blocks)
+  const page = campaign ? CAMPAIGN.page : BRAND.oatmilk
+  let body = campaign ? campaignBody(blocks, opts.bannerSrc ?? {}) : blocks.map(renderBlock).join('\n')
   if (opts.forPreview) {
     // Klaviyo tags do not exist outside Klaviyo, so the preview shows plain stand-ins.
     body = body
       .replace(/\{\{\s*organization\.name\s*\}\}/g, 'Weeknight Dinner Party')
       .replace(/\{\{\s*organization\.street_address\s*\}\}, \{\{\s*organization\.city\s*\}\}, \{\{\s*organization\.region\s*\}\} \{\{\s*organization\.zip\s*\}\}/g, '(your mailing address)')
+      .replace(/\{\{\s*organization\.full_address\s*\}\}/g, '(your mailing address)')
       .replace(/\{%\s*unsubscribe\s*%\}/g, '#').replace(/\{%\s*manage_preferences\s*%\}/g, '#')
   }
   return `<!DOCTYPE html>
@@ -293,16 +431,16 @@ export function renderEmail(blocks: EmailBlock[], meta: EmailMeta, opts: { forPr
 <meta name="x-apple-disable-message-reformatting">
 <title>${esc(meta.subject || 'Weeknight Dinner Party')}</title>
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600;1,700&family=Jost:wght@400;500;600;700&display=swap');
+  @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600;1,700&family=Jost:wght@300;400;500;600;700&family=Instrument+Serif:ital@1&display=swap');
   body, table, td, a { -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }
   table, td { mso-table-lspace:0pt; mso-table-rspace:0pt; }
   img { -ms-interpolation-mode:bicubic; border:0; height:auto; line-height:100%; outline:none; text-decoration:none; }
   table { border-collapse:collapse !important; }
-  body { margin:0 !important; padding:0 !important; width:100% !important; background-color:${BRAND.oatmilk}; }
-  @media screen and (max-width:520px) { .wdp-col { display:block !important; width:100% !important; } }
+  body { margin:0 !important; padding:0 !important; width:100% !important; background-color:${page}; }
+  @media screen and (max-width:520px) { .wdp-col { display:block !important; width:100% !important; } .wdp-h1 { font-size:40px !important; letter-spacing:-1px !important; } .wdp-pad { padding-left:32px !important; padding-right:32px !important; } }
 </style>
 </head>
-<body style="margin:0;padding:0;background-color:${BRAND.oatmilk};">
+<body style="margin:0;padding:0;background-color:${page};">
 ${pre ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:${BRAND.oatmilk};">${esc(pre)}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>` : ''}
 ${body}
 </body>
@@ -323,6 +461,8 @@ export function renderText(blocks: EmailBlock[], meta: EmailMeta): string {
       case 'recipeCard': lines.push(b.title, b.url, ''); break
       case 'giving': lines.push(b.heading, GIVING_CLAIM, ''); break
       case 'announcement': lines.push(b.text, ''); break
+      case 'banner': lines.push(b.title, b.subtitle, ''); break
+      case 'signoff': lines.push(b.text, ''); break
       case 'footer': lines.push('Weeknight Dinner Party', '{{ organization.name }}', '{% unsubscribe %}'); break
     }
   }
@@ -347,7 +487,9 @@ export function brandCheck(blocks: EmailBlock[], meta: EmailMeta): BrandIssue[] 
   if (/—/.test(all)) issues.push({ level: 'note', text: 'Has em dashes. Kyle prefers them kept to a minimum.' })
   const emojis = all.match(/\p{Extended_Pictographic}/gu) ?? []
   if (emojis.length > 1) issues.push({ level: 'fix', text: `Has ${emojis.length} emoji. The brand uses one at most.` })
-  const missingImg = blocks.filter(b => ['hero', 'productCard', 'recipeCard'].includes(b.type) && !String(b.imageUrl ?? '').trim()).length
+  if (blocks.some(b => b.type === 'banner' && !b.imageUrl?.trim() && !b.title?.trim())) issues.push({ level: 'fix', text: 'Give the campaign banner a title.' })
+  if (/your (title|headline)( goes)? here|write your message here|anything else you want to say/.test(lower)) issues.push({ level: 'fix', text: 'Some starter text is still in the email.' })
+  const missingImg = blocks.filter(b => ['hero', 'productCard', 'recipeCard', 'photo'].includes(b.type) && !String(b.imageUrl ?? '').trim()).length
     + blocks.filter(b => b.type === 'productGrid').reduce((n, b) => n + (b.aImage?.trim() ? 0 : 1) + (b.bImage?.trim() ? 0 : 1), 0)
   if (missingImg) issues.push({ level: 'fix', text: `${missingImg} ${missingImg === 1 ? 'image still needs' : 'images still need'} a URL. Upload to Klaviyo's image library or the site's Files, then paste the link.` })
   const placeholderLinks = blocks.some(b => Object.values(b).some(v => /RECIPE-HANDLE|PASTE_|IMG_URL/.test(String(v))))

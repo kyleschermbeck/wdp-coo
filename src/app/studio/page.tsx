@@ -4,9 +4,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, Copy, Download, ExternalLink, Plus, Trash2, Send, Check, Smartphone, Monitor } from 'lucide-react'
 import { PageHeader } from '@/components/ui/PageHeader'
 import {
-  BLOCK_DEFS, blockDef, brandCheck, newBlock, renderEmail, starterBlocks,
+  BLOCK_DEFS, blockDef, brandCheck, campaignStarter, newBlock, renderEmail,
   type BlockType, type EmailBlock,
 } from '@/lib/studioEmail'
+import { drawBanner } from '@/lib/studioBanner'
+import { PhotoField } from '@/components/studio/PhotoField'
 
 const FONT: React.CSSProperties = { fontFamily: "'Jost', system-ui, sans-serif" }
 const SERIF: React.CSSProperties = { fontFamily: "'Cormorant Garamond', Georgia, serif" }
@@ -79,6 +81,7 @@ function EmailBuilder() {
   const [busy, setBusy] = useState<string | null>(null)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const [pushedAt, setPushedAt] = useState<string | null>(null)
+  const [banners, setBanners] = useState<Record<string, string>>({})
 
   const load = useCallback(async (selectId?: number) => {
     const rows = await fetchEmails()
@@ -104,13 +107,26 @@ function EmailBuilder() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [attempt])
 
-  async function createEmail() {
+  // Draw the campaign banner for the preview whenever its words change.
+  const bannerBlocks = JSON.stringify(blocks.filter(b => b.type === 'banner' && !b.imageUrl?.trim()))
+  useEffect(() => {
+    let alive = true
+    const list = JSON.parse(bannerBlocks) as EmailBlock[]
+    Promise.all(list.map(async b => [b.id, await drawBanner(b)] as const))
+      .then(pairs => { if (alive) setBanners(Object.fromEntries(pairs)) })
+      .catch(() => { /* the preview falls back to plain text */ })
+    return () => { alive = false }
+  }, [bannerBlocks])
+
+  async function addEmail(body: { name: string; subject?: string; preheader?: string; blocks: EmailBlock[] }) {
     setBusy('new')
-    const res = await fetch('/api/studio/emails', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'New email', blocks: starterBlocks() }) })
+    const res = await fetch('/api/studio/emails', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     const row = (await res.json()) as EmailRow
     await load(row.id)
     setBusy(null)
   }
+  const createEmail = () => addEmail({ name: 'New email', blocks: campaignStarter() })
+  const duplicateEmail = () => addEmail({ name: `${name} (copy)`, subject, preheader, blocks })
 
   async function save(): Promise<boolean> {
     if (id == null) return false
@@ -141,16 +157,23 @@ function EmailBuilder() {
     if (!window.confirm(msg)) return
     if (dirty && !(await save())) return
     setBusy('push')
-    const res = await fetch(`/api/studio/emails/${id}/push`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true }) })
-    const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; updated?: boolean }
+    const bannerPng: Record<string, string> = {}
+    for (const b of blocks) if (b.type === 'banner' && !b.imageUrl?.trim()) bannerPng[b.id] = await drawBanner(b)
+    const res = await fetch(`/api/studio/emails/${id}/push`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm: true, bannerPng }) })
+    const data = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; updated?: boolean; template_id?: string; blocks?: EmailBlock[] }
     setBusy(null)
     if (!res.ok) { setNote({ ok: false, text: data.error ?? 'Klaviyo said no.' }); return }
+    if (data.blocks) {
+      const saved = data.blocks
+      setBlocks(saved)
+      setEmails(prev => (prev ?? []).map(e => e.id === id ? { ...e, name, subject, preheader, blocks: JSON.stringify(saved), klaviyo_template_id: data.template_id ?? e.klaviyo_template_id, klaviyo_pushed_at: new Date().toISOString() } : e))
+    }
     setPushedAt(new Date().toISOString())
     setNote({ ok: true, text: data.updated ? 'Updated the draft template in Klaviyo. Open Klaviyo, Content, Templates to find it.' : 'Created a draft template in Klaviyo. Open Klaviyo, Content, Templates to find it. Nothing was sent.' })
   }
 
   const meta = useMemo(() => ({ subject, preheader }), [subject, preheader])
-  const html = useMemo(() => renderEmail(blocks, meta, { forPreview: true }), [blocks, meta])
+  const html = useMemo(() => renderEmail(blocks, meta, { forPreview: true, bannerSrc: banners }), [blocks, meta, banners])
   const issues = useMemo(() => brandCheck(blocks, meta), [blocks, meta])
 
   function mutate(fn: (b: EmailBlock[]) => EmailBlock[]) { setBlocks(prev => fn([...prev])); setDirty(true) }
@@ -189,7 +212,7 @@ function EmailBuilder() {
     return (
       <div style={{ ...CARD, padding: '36px 28px', textAlign: 'center' }}>
         <p style={{ ...SERIF, fontSize: 28, fontWeight: 700, margin: '0 0 6px', color: '#2C2C2C' }}>Build your first email</p>
-        <p style={{ ...FONT, fontSize: 13, color: '#747474', margin: '0 0 18px' }}>It starts with a bar, header, hero, text, button, giving note and footer in the brand style. Change anything, preview it, and push it to Klaviyo as a draft.</p>
+        <p style={{ ...FONT, fontSize: 13, color: '#747474', margin: '0 0 18px' }}>It starts in your campaign layout: logo, banner, photos, text, button and sign-off. Change anything, preview it, and push it to Klaviyo as a draft.</p>
         <button onClick={createEmail} disabled={busy === 'new'} style={BTN_DARK}><Plus size={14} /> New email</button>
       </div>
     )
@@ -205,6 +228,7 @@ function EmailBuilder() {
           {emails.map(e => <option key={e.id} value={e.id}>{e.name}</option>)}
         </select>
         <button onClick={createEmail} disabled={busy === 'new'} style={BTN}><Plus size={14} /> New email</button>
+        <button onClick={duplicateEmail} disabled={busy === 'new'} style={BTN} title="Start a new email from this one"><Copy size={14} /> Duplicate</button>
         <div style={{ flex: 1 }} />
         {dirty && <span style={{ ...FONT, fontSize: 12, color: '#C27A54', fontWeight: 600 }}>Unsaved changes</span>}
         <button onClick={save} disabled={busy === 'save' || !dirty} style={{ ...BTN, opacity: dirty ? 1 : 0.5 }}>{busy === 'save' ? 'Saving…' : 'Save'}</button>
@@ -241,10 +265,12 @@ function EmailBuilder() {
                     <button aria-label="Delete block" onClick={() => del(i)} style={ICON_BTN}><Trash2 size={14} /></button>
                   </div>
                   {isOpen && (
-                    <div style={{ padding: '4px 14px 14px', display: 'grid', gap: 10, borderTop: '1px solid rgba(216,210,198,0.4)' }}>
+                    <div style={{ padding: '4px 14px 14px', display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10, borderTop: '1px solid rgba(216,210,198,0.4)' }}>
                       {def.fields.length === 0 && <p style={{ ...FONT, fontSize: 12, color: '#747474', margin: '8px 0 0' }}>Nothing to edit here.</p>}
                       {b.type === 'giving' && <p style={{ ...FONT, fontSize: 12, color: '#747474', margin: '8px 0 0' }}>The sentence is locked to the approved giving claim. Only the heading changes.</p>}
-                      {def.fields.map(f => (
+                      {def.fields.map(f => f.kind === 'image' ? (
+                        <PhotoField key={f.key} label={f.label} hint={f.hint} value={b[f.key] ?? ''} tall={b.type === 'productGrid'} onChange={v => setField(b.id, f.key, v)} inputStyle={INPUT} labelStyle={LABEL} />
+                      ) : (
                         <label key={f.key}>
                           <p style={{ ...LABEL, marginTop: 8 }}>{f.label}</p>
                           {f.kind === 'textarea'
@@ -278,7 +304,8 @@ function EmailBuilder() {
             <button onClick={() => setDevice('phone')} aria-pressed={device === 'phone'} style={{ ...BTN, padding: '6px 10px', background: device === 'phone' ? 'rgba(194,122,84,0.12)' : '#fff' }}><Smartphone size={14} /> Phone</button>
           </div>
           <div style={{ ...CARD, padding: 12, background: '#F3EEE6' }}>
-            <iframe title="Email preview" srcDoc={html} sandbox="" style={{ display: 'block', margin: '0 auto', width: device === 'phone' ? 375 : '100%', maxWidth: '100%', height: 760, border: '1px solid rgba(216,210,198,0.7)', borderRadius: 8, background: '#fff' }} />
+            {/* A new frame when the drawn banner arrives: changing a frame that is still loading can leave it white. */}
+            <iframe key={blocks.filter(b => banners[b.id]).map(b => b.id).join()} title="Email preview" srcDoc={html} sandbox="" style={{ display: 'block', margin: '0 auto', width: device === 'phone' ? 375 : '100%', maxWidth: '100%', height: 760, border: '1px solid rgba(216,210,198,0.7)', borderRadius: 8, background: '#fff' }} />
           </div>
 
           <div style={{ ...CARD, padding: 16, marginTop: 14 }}>
