@@ -7,7 +7,7 @@ import { leftOutReason } from './orderRules'
 // Money page. "now" is this month so far; "before" is last month over the same days, so the comparison is fair.
 
 export interface Slice { name: string; value: number }
-export interface OrderLine { ref: string; buyer: string; day: string; value: number; jars: number; channel: string }
+export interface OrderLine { num: number; ref: string; buyer: string; day: string; value: number; jars: number; channel: string }
 export interface MonthDetail {
   orders: number
   revenue: number
@@ -98,7 +98,7 @@ export async function momentum(db: Client, nowMs: number): Promise<Momentum> {
         if (firstMonth.get(first) === key) x.newBuyers += 1
         else x.returning += 1
       }
-      x.list.push({ ref: o.order_name || `#${o.order_number}`, buyer: who.name, day: when, value: om.revenue, jars: om.jars, channel: om.channel })
+      x.list.push({ num: o.order_number, ref: o.order_name || `#${o.order_number}`, buyer: who.name, day: when, value: om.revenue, jars: om.jars, channel: om.channel })
     }
 
     add('sales', om.revenue)

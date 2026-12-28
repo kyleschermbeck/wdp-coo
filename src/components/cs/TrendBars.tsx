@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { X } from 'lucide-react'
-import type { MonthDetail, Slice, Trend } from '@/lib/momentum'
+import { ChevronRight, X } from 'lucide-react'
+import { OrderSidebar } from '@/components/OrderSidebar'
+import type { MonthDetail, OrderLine, Slice, Trend } from '@/lib/momentum'
 
 // A focus card's headline number, the change against the same days last month, and six months of bars. Click a bar
 // and what is behind that month opens in a sidebar (Kyle, 2026-12-26).
@@ -47,11 +48,13 @@ export function TrendBars({ trend, unit, title, area, money: isMoney = false }: 
 function MonthSide({ trend, at, setAt, unit, title, area, isMoney }: {
   trend: Trend; at: string; setAt: (key: string | null) => void; unit: string; title: string; area: string; isMoney: boolean
 }) {
+  const [order, setOrder] = useState<OrderLine | null>(null)
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setAt(null) }
+    // Escape closes the order first, then the month.
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { if (order != null) setOrder(null); else setAt(null) } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [setAt])
+  }, [order, setAt])
 
   const fmt = isMoney ? money : count
   const i = trend.months.findIndex(x => x.key === at)
@@ -130,16 +133,22 @@ function MonthSide({ trend, at, setAt, unit, title, area, isMoney }: {
             <section className="td-card">
               <h5>Orders</h5>
               {x.list.map(o => (
-                <div className="td-order" key={o.ref}>
+                <button type="button" className="td-order" key={o.num} aria-haspopup="dialog" onClick={() => setOrder(o)}>
                   <span><b>{o.buyer}</b><small>{shortDay(o.day)} · {o.ref} · {o.channel}</small></span>
                   <span className="td-amt"><b>{money(o.value)}</b><small>{count(o.jars)} jars</small></span>
-                </div>
+                  <ChevronRight size={14} aria-hidden />
+                </button>
               ))}
               {x.orders > x.list.length && <p className="td-note">The newest {x.list.length} of {x.orders} orders.</p>}
             </section>
           </>
         )}
       </aside>
+      {order != null && createPortal(
+        // Above the month sidebar; closing it comes back to the month.
+        <div style={{ position: 'relative', zIndex: 120 }}><OrderSidebar orderNumber={order.num} shop={order.buyer} onClose={() => setOrder(null)} /></div>,
+        document.body,
+      )}
     </div>,
     document.querySelector('.cs') ?? document.body,
   )
