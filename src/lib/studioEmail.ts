@@ -407,6 +407,29 @@ ${stripe}
 </td></tr></table>`
 }
 
+// Pushed templates cannot be edited section by section in Klaviyo, so a text section can also be copied on its own
+// and pasted into a block of a drag-and-drop campaign. Same classes as the text block on past campaigns.
+const SECTION_STYLE = (bg: string) => `<style>
+.container{max-width:640px;margin:0 auto;padding:30px 64px 40px;background:${bg};box-sizing:border-box;color:#111111;text-align:left}
+.headline{font-family:'Cormorant Garamond',Georgia,serif;font-style:italic;font-weight:700;font-size:64px;line-height:0.95;letter-spacing:-2px;margin:0 0 32px}
+.body{font-family:'Jost',sans-serif;font-weight:300;font-size:16px;line-height:1.75;max-width:460px;margin:0 0 20px}
+.body strong{font-weight:600}
+@media only screen and (max-width:600px){
+  .container{padding:10px 40px 28px !important}
+  .headline{font-size:40px !important;letter-spacing:-1px !important;margin-bottom:20px !important}
+  .body{font-size:15px !important;line-height:1.65 !important}
+}
+</style>`
+
+export function sectionHtml(b: EmailBlock): string {
+  const custom = String(b.bg ?? '').trim().toLowerCase()
+  const head = String(b.heading ?? '').trim() ? `<h1 class="headline">${esc(b.heading)}</h1>\n` : ''
+  const body = String(b.body ?? '').split(/\n{2,}/).filter(t => t.trim())
+    .map(t => `<p class="body">${esc(t).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>')}</p>`)
+    .join('\n')
+  return `${SECTION_STYLE(!custom || custom === 'cream' ? CAMPAIGN.card : bgColor(b.bg))}\n<div class="container">\n${head}${body}\n</div>\n`
+}
+
 export interface EmailMeta { subject: string; preheader: string }
 
 /** The whole email as one HTML document. Klaviyo fills the {{ }} and {% %} tags when it sends. */

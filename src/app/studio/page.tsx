@@ -1,10 +1,10 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Copy, Download, ExternalLink, Plus, Trash2, Send, Check, Smartphone, Monitor } from 'lucide-react'
+import { ArrowDown, ArrowUp, Code, Copy, Download, ExternalLink, Plus, Trash2, Send, Check, Smartphone, Monitor } from 'lucide-react'
 import { PageHeader } from '@/components/ui/PageHeader'
 import {
-  BLOCK_DEFS, blockDef, brandCheck, campaignStarter, newBlock, renderEmail,
+  BLOCK_DEFS, blockDef, brandCheck, campaignStarter, newBlock, renderEmail, sectionHtml,
   type BlockType, type EmailBlock,
 } from '@/lib/studioEmail'
 import { drawBanner } from '@/lib/studioBanner'
@@ -82,6 +82,7 @@ function EmailBuilder() {
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const [pushedAt, setPushedAt] = useState<string | null>(null)
   const [banners, setBanners] = useState<Record<string, string>>({})
+  const [copied, setCopied] = useState<string | null>(null) // the section whose HTML was just copied
 
   const load = useCallback(async (selectId?: number) => {
     const rows = await fetchEmails()
@@ -183,6 +184,16 @@ function EmailBuilder() {
   function del(i: number) { mutate(b => { b.splice(i, 1); return b }) }
   function add() { const nb = newBlock(addType); mutate(b => { const f = b.findIndex(x => x.type === 'footer'); if (f >= 0 && addType !== 'footer') b.splice(f, 0, nb); else b.push(nb); return b }); setOpen(nb.id) }
 
+  async function copySection(b: EmailBlock) {
+    try {
+      await navigator.clipboard.writeText(sectionHtml(b))
+      setCopied(b.id)
+      setTimeout(() => setCopied(c => c === b.id ? null : c), 2500)
+    } catch {
+      setNote({ ok: false, text: 'The browser blocked copying. Click the button again.' })
+    }
+  }
+
   async function copyHtml() {
     await navigator.clipboard.writeText(renderEmail(blocks, meta))
     setNote({ ok: true, text: 'Copied the HTML. Paste it into a Klaviyo HTML template.' })
@@ -256,9 +267,14 @@ function EmailBuilder() {
                 <div key={b.id} style={{ ...CARD, overflow: 'hidden' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '8px 10px' }}>
                     <button onClick={() => setOpen(isOpen ? null : b.id)} style={{ ...FONT, flex: 1, textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer', padding: '4px 2px' }}>
-                      <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C' }}>{def.label}</span>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: '#2C2C2C', whiteSpace: 'nowrap' }}>{def.label}</span>
                       <span style={{ fontSize: 11.5, color: '#9A9A9A', marginLeft: 8 }}>{isOpen ? 'Close' : def.fields.length ? 'Edit' : ''}</span>
                     </button>
+                    {b.type === 'text' && (
+                      <button onClick={() => copySection(b)} title="Copy this section's HTML to paste into a Klaviyo block" style={{ ...BTN, padding: '5px 9px', fontSize: 11.5, marginRight: 4, flex: 'none', whiteSpace: 'nowrap', color: copied === b.id ? '#3A7A4A' : '#2C2C2C' }}>
+                        {copied === b.id ? <><Check size={13} /> Copied</> : <><Code size={13} /> Copy HTML</>}
+                      </button>
+                    )}
                     <button aria-label="Move up" onClick={() => move(i, -1)} disabled={i === 0} style={{ ...ICON_BTN, opacity: i === 0 ? 0.3 : 1 }}><ArrowUp size={14} /></button>
                     <button aria-label="Move down" onClick={() => move(i, 1)} disabled={i === blocks.length - 1} style={{ ...ICON_BTN, opacity: i === blocks.length - 1 ? 0.3 : 1 }}><ArrowDown size={14} /></button>
                     <button aria-label="Duplicate" onClick={() => dup(i)} style={ICON_BTN}><Copy size={14} /></button>
