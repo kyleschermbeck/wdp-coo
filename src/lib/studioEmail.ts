@@ -83,7 +83,7 @@ export const BLOCK_DEFS: BlockDef[] = [
       { key: 'buttonText', label: 'Button text', kind: 'text' },
       { key: 'buttonUrl', label: 'Button link', kind: 'url' },
     ],
-    defaults: { imageUrl: '', imageAlt: '', eyebrow: 'From our kitchen', headline: 'Make a Sunday supper on a Tuesday', body: 'Pick a blend from your shelf and cook something that makes the evening matter.', buttonText: 'See the recipes', buttonUrl: `${SITE}/blogs/recipes` },
+    defaults: { imageUrl: '', imageAlt: '', eyebrow: 'From our kitchen', headline: 'Make a Sunday supper on a Tuesday', body: 'Pick a blend from your shelf and cook something that makes the evening matter.', buttonText: 'See the recipes', buttonUrl: `${SITE}/pages/recipes` },
   },
   {
     type: 'text', label: 'Text section', blurb: 'A heading and a few paragraphs.',
@@ -100,7 +100,7 @@ export const BLOCK_DEFS: BlockDef[] = [
       { key: 'text', label: 'Button text', kind: 'text' },
       { key: 'url', label: 'Link', kind: 'url' },
     ],
-    defaults: { text: 'Shop the blends', url: `${SITE}/collections/spices` },
+    defaults: { text: 'Shop the blends', url: `${SITE}/collections/spice-blends` },
   },
   {
     type: 'productCard', label: 'Product card', blurb: 'One blend with a photo and a line about it.',
@@ -123,7 +123,7 @@ export const BLOCK_DEFS: BlockDef[] = [
       { key: 'bName', label: 'Right blend name', kind: 'text' },
       { key: 'bUrl', label: 'Right link', kind: 'url' },
     ],
-    defaults: { aImage: '', aName: 'Top of the Morning', aUrl: `${SITE}/collections/spices`, bImage: '', bName: 'Make No Mis-Steak', bUrl: `${SITE}/collections/spices` },
+    defaults: { aImage: '', aName: 'Top of the Morning', aUrl: `${SITE}/collections/spice-blends`, bImage: '', bName: 'Make No Mis-Steak', bUrl: `${SITE}/collections/spice-blends` },
   },
   {
     type: 'recipeCard', label: 'Recipe card', blurb: 'A recipe photo, title and a View recipe link.',
@@ -133,7 +133,7 @@ export const BLOCK_DEFS: BlockDef[] = [
       { key: 'title', label: 'Recipe title', kind: 'text' },
       { key: 'url', label: 'Recipe link', kind: 'url' },
     ],
-    defaults: { imageUrl: '', label: 'Newest recipe', title: 'The Easiest Pan-Seared Steak', url: `${SITE}/blogs/recipes` },
+    defaults: { imageUrl: '', label: 'Newest recipe', title: 'The Easiest Pan-Seared Steak', url: `${SITE}/blogs/cookbook/the-easiest-pan-seared-steak` },
   },
   {
     type: 'giving', label: 'Giving note', blurb: 'The approved giving claim, locked to the approved wording.',
@@ -299,9 +299,9 @@ export function renderBlock(b: EmailBlock): string {
       <tr><td align="center" style="font-family:${SERIF};font-style:italic;font-weight:700;font-size:24px;line-height:1;color:${BRAND.black};padding-bottom:8px;">Weeknight Dinner Party</td></tr>
       <tr><td align="center" style="font-family:${SANS};font-size:13px;line-height:20px;color:${BRAND.ink};padding-bottom:20px;">${esc(b.blurb)}</td></tr>
       <tr><td align="center" style="font-family:${SANS};font-size:12px;font-weight:600;letter-spacing:.8px;line-height:28px;color:${BRAND.black};text-transform:uppercase;padding-bottom:20px;">
-        <a href="${SITE}/collections/spices" style="color:${BRAND.black};text-decoration:none;">Spices</a> &nbsp;&nbsp;
+        <a href="${SITE}/collections/spice-blends" style="color:${BRAND.black};text-decoration:none;">Spices</a> &nbsp;&nbsp;
         <a href="${SITE}/collections/bundles" style="color:${BRAND.black};text-decoration:none;">Bundles</a> &nbsp;&nbsp;
-        <a href="${SITE}/blogs/recipes" style="color:${BRAND.black};text-decoration:none;">Recipes</a> &nbsp;&nbsp;
+        <a href="${SITE}/pages/recipes" style="color:${BRAND.black};text-decoration:none;">Recipes</a> &nbsp;&nbsp;
         <a href="${SITE}/pages/our-story" style="color:${BRAND.black};text-decoration:none;">Our Story</a> &nbsp;&nbsp;
         <a href="${SITE}/pages/contact" style="color:${BRAND.black};text-decoration:none;">Contact</a>
       </td></tr>
