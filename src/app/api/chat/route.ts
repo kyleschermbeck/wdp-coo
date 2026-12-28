@@ -503,7 +503,7 @@ async function executeTool(
         result.flows = (await db.execute({sql: `SELECT name, status, trigger_type, created_at FROM klaviyo_flows ORDER BY created_at DESC LIMIT 10`, args: []})).rows
       }
       if (type === 'all' || type === 'metrics') {
-        result.metrics = (await db.execute({sql: 'SELECT name, value FROM klaviyo_metrics', args: []})).rows
+        result.metrics = (await db.execute({sql: "SELECT metric_name AS name, value_30d AS value, 'last 90 days' AS period FROM klaviyo_metrics", args: []})).rows
       }
       if (type === 'all' || type === 'lists') {
         result.lists = (await db.execute({sql: `SELECT name, profile_count FROM klaviyo_lists ORDER BY profile_count DESC LIMIT 10`, args: []})).rows

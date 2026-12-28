@@ -41,44 +41,37 @@ export async function GET() {
   const { access_token: token, ig_user_id } = config
 
   // ── 1. Profile ──────────────────────────────────────────────────────────────
-  const profile = await igGet<{
+  type Profile = {
     username?: string; name?: string; biography?: string
     followers_count?: number; follows_count?: number; media_count?: number
     profile_picture_url?: string
-  }>(ig_user_id, {
-    fields: 'username,name,biography,followers_count,follows_count,media_count,profile_picture_url'
-  }, token)
+  }
+  const profileRes = await fetch(`${BASE}/${ig_user_id}?${new URLSearchParams({ fields: 'username,name,biography,followers_count,follows_count,media_count,profile_picture_url', access_token: token })}`)
+  const profile = await profileRes.json().catch(() => null) as (Profile & { error?: { code?: number; message?: string } }) | null
 
-  if (!profile) return NextResponse.json({ error: 'Failed to fetch profile' }, { status: 502 })
+  if (!profileRes.ok || !profile || profile.error) {
+    const expired = profile?.error?.code === 190
+    return NextResponse.json(
+      { error: expired ? 'Instagram access has expired. Reconnect it in Settings.' : `Instagram did not answer: ${profile?.error?.message ?? profileRes.status}` },
+      { status: 502 },
+    )
+  }
 
-  // ── 2. Account metrics (last 30 days) ────────────────────────────────────────
-  // total_over_range is incompatible with reach, views, profile_views in this API version.
-  // Use period=day + sum for all of them.
-  const since = Math.floor((Date.now() - 30 * 24 * 60 * 60 * 1000) / 1000)
+  // ── 2. Account totals (last 30 days) ─────────────────────────────────────────
+  // views, profile_views and website_clicks are only given as metric_type=total_value. One request each, so a
+  // metric Meta retires cannot blank the other three. A missing number stays null rather than showing as 0.
   const until = Math.floor(Date.now() / 1000)
+  const since = until - 30 * 24 * 60 * 60
 
-  type DayResponse = { data?: Array<{ name: string; values: Array<{ value: number }> }> }
-
-  // All period-based metrics use period=day + sum; total_over_range is incompatible
-  // with reach, views, and profile_views in this API version.
-  const multiMetricResp = await igGet<DayResponse>(`${ig_user_id}/insights`, {
-    metric: 'reach,views,profile_views,website_clicks',
-    period: 'day',
-    since: String(since),
-    until: String(until),
-  }, token)
-
-  function sumMetric(name: string): number {
-    return multiMetricResp?.data?.find(d => d.name === name)
-      ?.values?.reduce((s, v) => s + (v.value ?? 0), 0) ?? 0
+  async function total30d(metric: string): Promise<number | null> {
+    const r = await igGet<{ data?: Array<{ total_value?: { value?: number } }> }>(`${ig_user_id}/insights`, {
+      metric, period: 'day', metric_type: 'total_value', since: String(since), until: String(until),
+    }, token)
+    return r?.data?.[0]?.total_value?.value ?? null
   }
 
-  const accountInsights = {
-    reach30d: sumMetric('reach'),
-    impressions30d: sumMetric('views'),
-    profileViews30d: sumMetric('profile_views'),
-    websiteClicks30d: sumMetric('website_clicks'),
-  }
+  const [reach, views, profileViews, websiteClicks] = await Promise.all(['reach', 'views', 'profile_views', 'website_clicks'].map(total30d))
+  const accountInsights = { reach30d: reach, impressions30d: views, profileViews30d: profileViews, websiteClicks30d: websiteClicks }
 
   // ── 3. Demographics — new API (follower_demographics + breakdown) ────────────
   // Fetch city, country, and age/gender as separate requests
@@ -191,13 +184,13 @@ export async function GET() {
     }
 
     try {
-      const metric = m.media_type === 'VIDEO' ? 'reach,impressions,saved,plays' : 'reach,impressions,saved'
+      // Meta replaced impressions and plays with views; asking for either old one refuses the whole request.
       const iData = await igGet<{ data?: Array<{ name: string; values: Array<{ value: number }> }> }>(
-        `${m.id}/insights`, { metric }, token
+        `${m.id}/insights`, { metric: 'reach,views,saved' }, token
       )
       const ins: Record<string, number> = {}
       for (const item of iData?.data ?? []) ins[item.name] = item.values?.[0]?.value ?? 0
-      return { ...m, media_url, insights: { reach: ins.reach, impressions: ins.impressions, saved: ins.saved, plays: ins.plays } }
+      return { ...m, media_url, insights: { reach: ins.reach, impressions: ins.views, saved: ins.saved, plays: m.media_type === 'VIDEO' ? ins.views : undefined } }
     } catch { return { ...m, media_url } }
   }))
 
@@ -209,11 +202,11 @@ export async function GET() {
   const stories = await Promise.all((storiesData?.data ?? []).map(async s => {
     try {
       const iData = await igGet<{ data?: Array<{ name: string; values: Array<{ value: number }> }> }>(
-        `${s.id}/insights`, { metric: 'reach,impressions,replies' }, token
+        `${s.id}/insights`, { metric: 'reach,views,replies' }, token
       )
       const ins: Record<string, number> = {}
       for (const item of iData?.data ?? []) ins[item.name] = item.values?.[0]?.value ?? 0
-      return { ...s, insights: { reach: ins.reach, impressions: ins.impressions, replies: ins.replies } }
+      return { ...s, insights: { reach: ins.reach, impressions: ins.views, replies: ins.replies } }
     } catch { return s }
   }))
 

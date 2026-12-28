@@ -161,7 +161,7 @@ interface IgDemographics {
 
 interface IgAnalytics {
   profile: IgProfile
-  accountInsights: { reach30d: number; impressions30d: number; profileViews30d: number; websiteClicks30d: number }
+  accountInsights: { reach30d: number | null; impressions30d: number | null; profileViews30d: number | null; websiteClicks30d: number | null }
   demographics: IgDemographics
   media: IgMediaItem[]
   stories: IgStory[]
@@ -185,7 +185,7 @@ interface IgStoryDetail {
   navBreakdown: { action: string; value: number }[]
 }
 
-function fmtNum(n: number | undefined): string {
+function fmtNum(n: number | null | undefined): string {
   if (n === undefined || n === null) return '—'
   if (n >= 1000000) return `${(n / 1000000).toFixed(1)}M`
   if (n >= 1000) return `${(n / 1000).toFixed(1)}K`
@@ -2735,7 +2735,7 @@ function KlaviyoCard() {
   const flowOpenRate = flowSent30 > 0 ? ((flowOpens30 / flowSent30) * 100).toFixed(1) : null
   const flowClickRate = flowSent30 > 0 ? ((flowClicks30 / flowSent30) * 100).toFixed(1) : null
 
-  const sentCampaigns = data?.campaigns.filter(c => c.status === 'sent') ?? []
+  const sentCampaigns = data?.campaigns.filter(c => c.status === 'Sent') ?? []
   const activeFlows = (data?.flows ?? []).filter(f => f.status === 'live')
 
   return (
@@ -2787,15 +2787,15 @@ function KlaviyoCard() {
                 <p className="text-sm font-semibold text-ink-dark tabular-nums" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>{data.total_subscribers.toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-[10px] uppercase tracking-widest text-ink/60 mb-0.5" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Open Rate (30d)</p>
+                <p className="text-[10px] uppercase tracking-widest text-ink/60 mb-0.5" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Open Rate (90d)</p>
                 <p className="text-sm font-semibold text-thyme tabular-nums" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>{openRate ? `${openRate}%` : '—'}</p>
               </div>
               <div>
-                <p className="text-[10px] uppercase tracking-widest text-ink/60 mb-0.5" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Click Rate (30d)</p>
+                <p className="text-[10px] uppercase tracking-widest text-ink/60 mb-0.5" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Click Rate (90d)</p>
                 <p className="text-sm font-semibold text-ink-dark tabular-nums" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>{clickRate ? `${clickRate}%` : '—'}</p>
               </div>
               <div>
-                <p className="text-[10px] uppercase tracking-widest text-ink/60 mb-0.5" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Sent (30d)</p>
+                <p className="text-[10px] uppercase tracking-widest text-ink/60 mb-0.5" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Sent (90d)</p>
                 <p className="text-sm font-semibold text-ink-dark tabular-nums" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>{sent30 > 0 ? sent30.toLocaleString() : '—'}</p>
               </div>
             </div>
@@ -2804,7 +2804,7 @@ function KlaviyoCard() {
           {/* Flow / automation metrics */}
           {status?.connected && data && flowSent30 > 0 && (
             <div className="flex gap-4 flex-wrap pt-2 border-t border-mushroom/30">
-              <p className="w-full text-[10px] uppercase tracking-widest text-ink/50 mb-0" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Automation flows (30d)</p>
+              <p className="w-full text-[10px] uppercase tracking-widest text-ink/50 mb-0" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Automation flows (90d)</p>
               <div>
                 <p className="text-[10px] uppercase tracking-widest text-ink/60 mb-0.5" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>Sent</p>
                 <p className="text-sm font-semibold text-ink-dark tabular-nums" style={{ fontFamily: "'Jost', system-ui, sans-serif" }}>{flowSent30.toLocaleString()}</p>
@@ -3982,8 +3982,8 @@ function OverviewTab({ syncTrigger, onSyncDone }: { syncTrigger?: number; onSync
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 0, borderBottom: BORDER }}>
           {[
             { label: 'Subscribers', value: fmtNum(subs), sub: 'email list' },
-            { label: '30d Open Rate', value: openRate === '—' ? '—' : `${openRate}%`, sub: 'campaign emails' },
-            { label: '30d Click Rate', value: clickRate === '—' ? '—' : `${clickRate}%`, sub: 'campaign emails' },
+            { label: '90d Open Rate', value: openRate === '—' ? '—' : `${openRate}%`, sub: 'campaign emails' },
+            { label: '90d Click Rate', value: clickRate === '—' ? '—' : `${clickRate}%`, sub: 'campaign emails' },
             { label: 'Active Flows', value: String(liveFlows.length), sub: `${flows.length} total` },
           ].map((m, i) => (
             <div key={m.label} style={{ padding: '14px 18px', borderRight: i < 3 ? BORDER : 'none' }}>
@@ -3998,7 +3998,7 @@ function OverviewTab({ syncTrigger, onSyncDone }: { syncTrigger?: number; onSync
         {flowReceived > 0 && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 0, borderBottom: BORDER, background: '#FAFAF7' }}>
             {[
-              { label: 'Flow Emails Sent (30d)', value: fmtNum(flowReceived), sub: 'automation sends' },
+              { label: 'Flow Emails Sent (90d)', value: fmtNum(flowReceived), sub: 'automation sends' },
               { label: 'Flow Open Rate', value: flowOpenRate === '—' ? '—' : `${flowOpenRate}%`, sub: 'unique opens' },
               { label: 'Flow Click Rate', value: flowClickRate === '—' ? '—' : `${flowClickRate}%`, sub: 'unique clicks' },
             ].map((m, i) => (
@@ -4206,8 +4206,8 @@ function OverviewTab({ syncTrigger, onSyncDone }: { syncTrigger?: number; onSync
             connected={messagingConnected}
             metrics={klaviyoData ? [
               { label: 'Subscribers',    value: fmtNum(klaviyoData.total_subscribers) },
-              { label: 'Open Rate (30d)', value: (klaviyoData.metrics?.['Received Email'] ?? 0) > 0 ? ((klaviyoData.metrics!['Opened Email'] ?? 0) / (klaviyoData.metrics!['Received Email'] ?? 1) * 100).toFixed(1) + '%' : '\u2014' },
-              { label: 'Click Rate (30d)', value: (klaviyoData.metrics?.['Received Email'] ?? 0) > 0 ? ((klaviyoData.metrics!['Clicked Email'] ?? 0) / (klaviyoData.metrics!['Received Email'] ?? 1) * 100).toFixed(1) + '%' : '\u2014' },
+              { label: 'Open Rate (90d)', value: (klaviyoData.metrics?.['Received Email'] ?? 0) > 0 ? ((klaviyoData.metrics!['Opened Email'] ?? 0) / (klaviyoData.metrics!['Received Email'] ?? 1) * 100).toFixed(1) + '%' : '\u2014' },
+              { label: 'Click Rate (90d)', value: (klaviyoData.metrics?.['Received Email'] ?? 0) > 0 ? ((klaviyoData.metrics!['Clicked Email'] ?? 0) / (klaviyoData.metrics!['Received Email'] ?? 1) * 100).toFixed(1) + '%' : '\u2014' },
               { label: 'Active Flows',   value: String((klaviyoData.flows ?? []).filter((f: { status: string }) => f.status === 'live').length) },
             ] : null}
             onSync={loadKlaviyoData}

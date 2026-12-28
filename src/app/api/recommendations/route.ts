@@ -86,7 +86,7 @@ export async function GET() {
 
   // 4. Klaviyo: low click rate → suggest a re-engagement
   const emailMetric = (await db.execute({sql: `
-    SELECT value_30d FROM klaviyo_metrics WHERE LOWER(metric_name) LIKE '%click%' LIMIT 1
+    SELECT value_30d FROM klaviyo_metrics WHERE metric_name = 'Clicked Email'
   `, args: []})).rows[0] as unknown as { value_30d: number } | undefined
 
   const listSize = (await db.execute({sql: `SELECT SUM(profile_count) as total FROM klaviyo_lists WHERE LOWER(name) LIKE '%email%'`, args: []})).rows[0] as unknown as { total: number | null } | undefined

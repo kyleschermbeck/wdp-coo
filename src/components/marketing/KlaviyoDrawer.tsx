@@ -711,8 +711,8 @@ export function KlaviyoDrawer() {
       {/* Top KPIs */}
       <KpiGrid items={[
         { label: 'Subscribers',   value: fmt(data.total_subscribers), sub: data.lists[0]?.name },
-        { label: 'Open Rate 30d', value: openRate,  sub: `${fmt(opened)} of ${fmt(received)}` },
-        { label: 'Click Rate 30d',value: clickRate, sub: `${fmt(clicked)} clicks` },
+        { label: 'Open Rate 90d', value: openRate,  sub: `${fmt(opened)} of ${fmt(received)}` },
+        { label: 'Click Rate 90d',value: clickRate, sub: `${fmt(clicked)} clicks` },
         { label: 'Active Flows',  value: String(liveFlows.length), sub: `${data.flows.length} total` },
       ]} />
 

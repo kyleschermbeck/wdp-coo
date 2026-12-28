@@ -266,9 +266,9 @@ export async function POST() {
   // Klaviyo email
   sections.push(`## Email Marketing (Klaviyo)
 - Total subscribers: ${klaviyo.total_subscribers}
-- Open rate (30d): ${klaviyo.open_rate_30d}
-- Click rate (30d): ${klaviyo.click_rate_30d}
-- Emails sent (30d): ${klaviyo.emails_sent_30d}
+- Open rate (last 90 days): ${klaviyo.open_rate_30d}
+- Click rate (last 90 days): ${klaviyo.click_rate_30d}
+- Emails sent (last 90 days): ${klaviyo.emails_sent_30d}
 - Live automated flows: ${klaviyo.live_flows} (${klaviyo.flow_names.join(', ')})
 - Recent campaigns: ${klaviyo.recent_campaigns.join(', ')}`)
 

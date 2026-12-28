@@ -249,169 +249,72 @@ export async function createKlaviyoCampaign(
   return { campaign_id, message_id }
 }
 
-// ─── Fetch metrics ─────────────────────────────────────────────────────────────
+// ─── Metric ids ───────────────────────────────────────────────────────────────
+// Klaviyo refuses page[size] on /metrics/, and names must match exactly: "Clicked email to unsubscribe" is
+// listed before "Clicked Email", and a text-message unsubscribe metric before the email one.
 
-async function fetchMetricId(apiKey: string, nameContains: string): Promise<string | null> {
-  const res = await klaviyoFetch(apiKey, `/metrics/?fields[metric]=name`)
-  if (!res.ok) return null
-  const data = await res.json() as {
-    data: Array<{ id: string; attributes: { name: string } }>
+async function fetchMetricIds(apiKey: string): Promise<Map<string, string>> {
+  const map = new Map<string, string>()
+  let path = '/metrics/?fields[metric]=name'
+  while (path) {
+    const res = await klaviyoFetch(apiKey, path)
+    if (!res.ok) throw new Error(`Failed to fetch Klaviyo metrics (${res.status}): ${await res.text()}`)
+    const data = await res.json() as { data: Array<{ id: string; attributes: { name: string } }>; links?: { next?: string | null } }
+    for (const m of data.data) if (!map.has(m.attributes.name)) map.set(m.attributes.name, m.id)
+    path = data.links?.next ? data.links.next.slice(data.links.next.indexOf('/metrics/')) : ''
   }
-  const found = data.data.find(m =>
-    m.attributes.name.toLowerCase().includes(nameContains.toLowerCase())
-  )
-  return found?.id ?? null
+  return map
 }
 
-async function fetchMetricAggregate30d(apiKey: string, metricId: string, measurement: 'count' | 'unique'): Promise<number> {
-  const end = new Date()
-  const start = new Date()
-  start.setDate(start.getDate() - 90)
+// ─── Email results ────────────────────────────────────────────────────────────
+// Klaviyo's own campaign and flow reports, so the numbers match what Klaviyo shows. Each report endpoint only
+// allows about two calls a minute, so a sync asks each one once. A refused report returns null and the sync
+// keeps the numbers it already has instead of writing zeros over them.
 
-  const fmt = (d: Date) => d.toISOString().split('.')[0]
+interface ReportRow {
+  groupings: { campaign_id?: string; flow_id?: string }
+  statistics: Record<string, number>
+}
 
-  const res = await klaviyoFetch(apiKey, '/metric-aggregates/', {
+export interface EmailTotals { delivered: number; opened: number; clicked: number; unsubscribed: number }
+
+export function addUp(rows: ReportRow[]): EmailTotals & { recipients: number; opens: number; clicks: number; revenue: number } {
+  const sum = (k: string) => rows.reduce((t, r) => t + (r.statistics[k] ?? 0), 0)
+  return {
+    recipients: sum('recipients'), delivered: sum('delivered'),
+    opens: sum('opens'), opened: sum('opens_unique'),
+    clicks: sum('clicks'), clicked: sum('clicks_unique'),
+    revenue: sum('conversion_value'), unsubscribed: sum('unsubscribes'),
+  }
+}
+
+async function fetchValuesReport(
+  apiKey: string,
+  kind: 'campaign' | 'flow',
+  timeframe: 'last_90_days' | 'last_365_days',
+  conversionMetricId: string,
+): Promise<ReportRow[] | null> {
+  const res = await klaviyoFetch(apiKey, `/${kind}-values-reports/`, {
     method: 'POST',
+    headers: { revision: '2024-10-15' },
     body: JSON.stringify({
       data: {
-        type: 'metric-aggregate',
+        type: `${kind}-values-report`,
         attributes: {
-          metric_id: metricId,
-          measurements: [measurement],
-          interval: 'day',
-          filter: [
-            `greater-or-equal(datetime,${fmt(start)})`,
-            `less-than(datetime,${fmt(end)})`,
-          ],
+          timeframe: { key: timeframe },
+          conversion_metric_id: conversionMetricId,
+          filter: 'equals(send_channel,"email")',
+          statistics: ['recipients', 'delivered', 'opens', 'opens_unique', 'clicks', 'clicks_unique', 'conversion_value', 'unsubscribes'],
         },
       },
     }),
   })
-
-  if (!res.ok) return 0
-
-  const data = await res.json() as {
-    data: { attributes: { data: Array<{ measurements: Record<string, number[]> }> } }
+  if (!res.ok) {
+    console.warn(`[klaviyo] ${kind} report refused (${res.status}); keeping the last numbers`)
+    return null
   }
-
-  const rows = data.data?.attributes?.data ?? []
-  return rows.reduce((sum, row) => {
-    const vals = row.measurements[measurement] ?? []
-    return sum + vals.reduce((s, v) => s + v, 0)
-  }, 0)
-}
-
-// ─── Per-campaign metrics ──────────────────────────────────────────────────────
-
-interface CampaignMetricResult {
-  recipients: number
-  opens: number
-  unique_opens: number
-  clicks: number
-  unique_clicks: number
-  revenue: number
-  unsubscribes: number
-  open_rate: number
-  click_rate: number
-}
-
-// Fetch all metric IDs in one call and build a name → id map
-async function fetchAllMetricIds(apiKey: string): Promise<Map<string, string>> {
-  const map = new Map<string, string>()
-  try {
-    const res = await klaviyoFetch(apiKey, `/metrics/?fields[metric]=name&page[size]=100`)
-    if (!res.ok) return map
-    const data = await res.json() as { data: Array<{ id: string; attributes: { name: string } }> }
-    for (const m of data.data) map.set(m.attributes.name, m.id)
-  } catch { /* ignore */ }
-  return map
-}
-
-async function fetchCampaignMetricValue(
-  apiKey: string,
-  metricId: string,
-  campaignId: string,
-  measurement: 'count' | 'unique' | 'sum_value',
-  sendTime: string,  // ISO date string — look back from 30 days after send
-): Promise<number> {
-  try {
-    const start = new Date(sendTime)
-    const end = new Date(sendTime)
-    end.setDate(end.getDate() + 30)
-    // Cap end at now
-    if (end > new Date()) end.setTime(Date.now())
-
-    const fmt = (d: Date) => d.toISOString().split('.')[0]
-
-    const res = await klaviyoFetch(apiKey, '/metric-aggregates/', {
-      method: 'POST',
-      body: JSON.stringify({
-        data: {
-          type: 'metric-aggregate',
-          attributes: {
-            metric_id: metricId,
-            measurements: [measurement],
-            interval: 'day',
-            filter: [
-              `greater-or-equal(datetime,${fmt(start)})`,
-              `less-than(datetime,${fmt(end)})`,
-              `equals(campaign_id,"${campaignId}")`,
-            ],
-          },
-        },
-      }),
-    })
-    if (!res.ok) return 0
-    const data = await res.json() as {
-      data: { attributes: { data: Array<{ measurements: Record<string, number[]> }> } }
-    }
-    const rows = data.data?.attributes?.data ?? []
-    return rows.reduce((sum, row) => {
-      const vals = row.measurements[measurement] ?? []
-      return sum + vals.reduce((s: number, v: number) => s + v, 0)
-    }, 0)
-  } catch { return 0 }
-}
-
-export async function fetchCampaignMetrics(
-  apiKey: string,
-  campaignId: string,
-  sendTime: string,
-  metricIds: Map<string, string>,
-): Promise<CampaignMetricResult> {
-  const receivedId    = metricIds.get('Received Email')
-  const openedId      = metricIds.get('Opened Email')
-  const clickedId     = metricIds.get('Clicked Email')
-  const placedOrderId = metricIds.get('Placed Order')
-  const unsubscribedId = metricIds.get('Unsubscribed')
-
-  // Fetch in parallel — but keep it serial if we want to stay within rate limits
-  // Using allSettled so one failure doesn't block the rest
-  const [recvRes, openRes, uniqueOpenRes, clickRes, uniqueClickRes, revenueRes, unsubRes] =
-    await Promise.allSettled([
-      receivedId    ? fetchCampaignMetricValue(apiKey, receivedId,    campaignId, 'count',     sendTime) : Promise.resolve(0),
-      openedId      ? fetchCampaignMetricValue(apiKey, openedId,      campaignId, 'count',     sendTime) : Promise.resolve(0),
-      openedId      ? fetchCampaignMetricValue(apiKey, openedId,      campaignId, 'unique',    sendTime) : Promise.resolve(0),
-      clickedId     ? fetchCampaignMetricValue(apiKey, clickedId,     campaignId, 'count',     sendTime) : Promise.resolve(0),
-      clickedId     ? fetchCampaignMetricValue(apiKey, clickedId,     campaignId, 'unique',    sendTime) : Promise.resolve(0),
-      placedOrderId ? fetchCampaignMetricValue(apiKey, placedOrderId, campaignId, 'sum_value', sendTime) : Promise.resolve(0),
-      unsubscribedId ? fetchCampaignMetricValue(apiKey, unsubscribedId, campaignId, 'count',  sendTime) : Promise.resolve(0),
-    ])
-
-  const val = (r: PromiseSettledResult<number>) => r.status === 'fulfilled' ? r.value : 0
-
-  const recipients   = val(recvRes)
-  const opens        = val(openRes)
-  const unique_opens = val(uniqueOpenRes)
-  const clicks       = val(clickRes)
-  const unique_clicks = val(uniqueClickRes)
-  const revenue      = val(revenueRes)
-  const unsubscribes = val(unsubRes)
-
-  const open_rate  = recipients > 0 ? unique_opens  / recipients : 0
-  const click_rate = recipients > 0 ? unique_clicks / recipients : 0
-
-  return { recipients, opens, unique_opens, clicks, unique_clicks, revenue, unsubscribes, open_rate, click_rate }
+  const data = await res.json() as { data: { attributes: { results: ReportRow[] } } }
+  return data.data.attributes.results
 }
 
 // ─── Main sync ─────────────────────────────────────────────────────────────────
@@ -435,17 +338,17 @@ export async function syncKlaviyoData(db: Client): Promise<KlaviyoSyncResult> {
   const upsertCampaignSql = `INSERT INTO klaviyo_campaigns (klaviyo_id, name, status, subject, from_email, send_time) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(klaviyo_id) DO UPDATE SET name = excluded.name, status = excluded.status, subject = excluded.subject, from_email = excluded.from_email, send_time = excluded.send_time, synced_at = datetime('now')`
   for (const c of campaigns) await db.execute({ sql: upsertCampaignSql, args: [c.id, c.name, c.status, c.subject, c.from_email, c.send_time] })
 
-  // ── Per-campaign metrics (only for sent campaigns) ──
-  const sentCampaigns = campaigns.filter(c => c.status === 'Sent' || c.status === 'sent')
-  if (sentCampaigns.length > 0) {
-    const metricIds = await fetchAllMetricIds(api_key)
-    const upsertCampaignMetricsSql = `UPDATE klaviyo_campaigns SET recipients = ?, opens = ?, unique_opens = ?, clicks = ?, unique_clicks = ?, revenue = ?, unsubscribes = ?, open_rate = ?, click_rate = ?, synced_at = datetime('now') WHERE klaviyo_id = ?`
-    for (const c of sentCampaigns) {
-      if (!c.send_time) continue
-      try {
-        const m = await fetchCampaignMetrics(api_key, c.id, c.send_time, metricIds)
-        await db.execute({ sql: upsertCampaignMetricsSql, args: [m.recipients, m.opens, m.unique_opens, m.clicks, m.unique_clicks, m.revenue, m.unsubscribes, m.open_rate, m.click_rate, c.id] })
-      } catch { /* skip individual failures */ }
+  // ── Email results (campaigns) ──
+  const metricIds = await fetchMetricIds(api_key)
+  const placedOrderId = metricIds.get('Placed Order')
+  const campaignRows = placedOrderId ? await fetchValuesReport(api_key, 'campaign', 'last_365_days', placedOrderId) : null
+  if (campaignRows) {
+    const updateSql = `UPDATE klaviyo_campaigns SET recipients = ?, opens = ?, unique_opens = ?, clicks = ?, unique_clicks = ?, revenue = ?, unsubscribes = ?, open_rate = ?, click_rate = ?, synced_at = datetime('now') WHERE klaviyo_id = ?`
+    for (const c of campaigns) {
+      const rows = campaignRows.filter(r => r.groupings.campaign_id === c.id)
+      if (!rows.length) continue
+      const t = addUp(rows)
+      await db.execute({ sql: updateSql, args: [t.recipients, t.opens, t.opened, t.clicks, t.clicked, t.revenue, t.unsubscribed, t.delivered ? t.opened / t.delivered : 0, t.delivered ? t.clicked / t.delivered : 0, c.id] })
     }
   }
 
@@ -480,7 +383,8 @@ export async function syncKlaviyoData(db: Client): Promise<KlaviyoSyncResult> {
     }
   }
 
-  // ── Metrics (30d aggregates) ──
+  // ── Email totals, last 90 days ──
+  // The column is still called value_30d, but these cover 90 days: sends are about monthly, so 30 days is often empty.
   let metricsCount = 0
   const upsertMetricSql = `
     INSERT INTO klaviyo_metrics (metric_name, klaviyo_metric_id, value_30d)
@@ -488,26 +392,27 @@ export async function syncKlaviyoData(db: Client): Promise<KlaviyoSyncResult> {
     ON CONFLICT(metric_name) DO UPDATE SET
       klaviyo_metric_id = excluded.klaviyo_metric_id, value_30d = excluded.value_30d, updated_at = datetime('now')
   `
+  const save = async (name: string, metricId: string | null, value: number) => {
+    await db.execute({ sql: upsertMetricSql, args: [name, metricId, value] })
+    metricsCount++
+  }
 
-  const metricTargets = [
-    { name: 'Received Email',      search: 'Received Email',      measurement: 'count'  as const },
-    { name: 'Opened Email',        search: 'Opened Email',        measurement: 'unique' as const },
-    { name: 'Clicked Email',       search: 'Clicked Email',       measurement: 'unique' as const },
-    { name: 'Unsubscribed',        search: 'Unsubscribed',        measurement: 'count'  as const },
-    { name: 'Received Flow Email', search: 'Received Flow Email', measurement: 'count'  as const },
-    { name: 'Opened Flow Email',   search: 'Opened Flow Email',   measurement: 'unique' as const },
-    { name: 'Clicked Flow Email',  search: 'Clicked Flow Email',  measurement: 'unique' as const },
-  ]
+  if (campaignRows) {
+    const since = Date.now() - 90 * 24 * 3600_000
+    const recent = new Set(campaigns.filter(c => c.send_time && new Date(c.send_time).getTime() >= since).map(c => c.id))
+    const t = addUp(campaignRows.filter(r => r.groupings.campaign_id && recent.has(r.groupings.campaign_id)))
+    await save('Received Email', metricIds.get('Received Email') ?? null, t.delivered)
+    await save('Opened Email', metricIds.get('Opened Email') ?? null, t.opened)
+    await save('Clicked Email', metricIds.get('Clicked Email') ?? null, t.clicked)
+    await save('Unsubscribed', metricIds.get('Unsubscribed from Email Marketing') ?? null, t.unsubscribed)
+  }
 
-  for (const target of metricTargets) {
-    try {
-      const metricId = await fetchMetricId(api_key, target.search)
-      if (metricId) {
-        const value = await fetchMetricAggregate30d(api_key, metricId, target.measurement)
-        await db.execute({sql: upsertMetricSql, args: [target.name, metricId, value]})
-        metricsCount++
-      }
-    } catch { /* skip individual metric failures */ }
+  const flowRows = placedOrderId ? await fetchValuesReport(api_key, 'flow', 'last_90_days', placedOrderId) : null
+  if (flowRows) {
+    const t = addUp(flowRows)
+    await save('Received Flow Email', null, t.delivered)
+    await save('Opened Flow Email', null, t.opened)
+    await save('Clicked Flow Email', null, t.clicked)
   }
 
   const now = new Date().toISOString()

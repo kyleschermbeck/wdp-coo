@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { ensureInstagramColumns, longLivedToken, pageToken, tokenExpiry } from '@/lib/instagram'
 
 export async function POST(request: Request) {
   const { access_token, ig_user_id } = await request.json()
@@ -17,34 +18,27 @@ export async function POST(request: Request) {
   }
   const account = await res.json() as { username?: string; name?: string }
 
-  // Exchange for a long-lived Facebook User Token (60 days) using the FB Graph API.
-  // Note: the old graph.instagram.com/access_token endpoint (Instagram Basic Display API)
-  // was deprecated Dec 2024 and removed Sep 2025 — we now use the FB OAuth exchange.
-  let finalToken = access_token
-  const appId = process.env.META_APP_ID
-  const appSecret = process.env.META_APP_SECRET
-  if (appId && appSecret) {
-    try {
-      const exchangeRes = await fetch(
-        `https://graph.facebook.com/oauth/access_token?grant_type=fb_exchange_token&client_id=${appId}&client_secret=${appSecret}&fb_exchange_token=${access_token}`
-      )
-      if (exchangeRes.ok) {
-        const exchangeData = await exchangeRes.json() as { access_token?: string }
-        if (exchangeData.access_token) finalToken = exchangeData.access_token
-      }
-    } catch { /* fall through with original token */ }
-  }
+  // Keep the Page token when there is one, since it does not expire. Otherwise the 60-day user token.
+  const longLived = await longLivedToken(access_token)
+  const userToken = longLived ?? access_token
+  const page = await pageToken(userToken, ig_user_id)
+  const finalToken = page ?? userToken
+  const expiresAt = await tokenExpiry(finalToken)
 
   const db = await getDb()
+  await ensureInstagramColumns(db)
   await db.execute({sql: `
-    INSERT INTO instagram_config (id, access_token, ig_user_id, username, connected_at)
-    VALUES (1, ?, ?, ?, datetime('now'))
+    INSERT INTO instagram_config (id, access_token, ig_user_id, username, connected_at, last_validated_at, expires_at, token_kind)
+    VALUES (1, ?, ?, ?, datetime('now'), datetime('now'), ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       access_token = excluded.access_token,
       ig_user_id = excluded.ig_user_id,
       username = excluded.username,
-      connected_at = excluded.connected_at
-  `, args: [finalToken, ig_user_id, account.username ?? null]})
+      connected_at = excluded.connected_at,
+      last_validated_at = excluded.last_validated_at,
+      expires_at = excluded.expires_at,
+      token_kind = excluded.token_kind
+  `, args: [finalToken, ig_user_id, account.username ?? null, expiresAt, page ? 'page' : 'user']})
 
-  return NextResponse.json({ ok: true, username: account.username, long_lived: finalToken !== access_token })
+  return NextResponse.json({ ok: true, username: account.username, long_lived: longLived !== null, expires_at: expiresAt })
 }

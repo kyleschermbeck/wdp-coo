@@ -994,9 +994,9 @@ function InstagramConfig({ connected, savedUserId, onConnected }: { connected: b
         )}
       </div>
       <p style={{ fontFamily: FONT, fontSize: 12, color: INK_LIGHT, margin: 0 }}>
-        Use a <strong>long-lived token</strong> (60 days) from the{' '}
+        In the{' '}
         <a href="https://developers.facebook.com/tools/explorer/" target="_blank" rel="noreferrer" style={{ color: '#1877F2' }}>Graph API Explorer</a>
-        {' '}— generate a User Token, then exchange it for a long-lived one under the token info panel. Your Instagram User ID is visible in Meta Business Suite or via the Graph API.
+        , choose your own app, then generate a User Token with <strong>pages_show_list, pages_read_engagement, instagram_basic</strong> and <strong>instagram_manage_insights</strong>. Paste it here; the app swaps it for one that lasts. Your Instagram User ID is visible in Meta Business Suite.
       </p>
     </div>
   )
@@ -1106,14 +1106,15 @@ function IntegrationsTab() {
 
     const shopify = val(sh) as { connected?: boolean; store_url?: string; last_synced_at?: string } | null
     const klaviyo = val(kl) as { connected?: boolean; account_name?: string; last_synced_at?: string } | null
-    const instagram = val(ig) as { connected?: boolean; username?: string; reason?: string; ig_user_id?: string } | null
+    const instagram = val(ig) as { connected?: boolean; username?: string; reason?: string; ig_user_id?: string; expires_at?: string | null } | null
+    const igEnds = !instagram?.expires_at ? '' : instagram.expires_at === 'never' ? ' · access does not expire' : ` · access ends ${new Date(instagram.expires_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
     const metaAds = val(meta) as { connected?: boolean; account_name?: string } | null
     const gmail = val(gm) as { connected?: boolean } | null
 
     setStatuses({
       shopify:   { connected: !!shopify?.connected,   detail: shopify?.store_url,            lastSynced: shopify?.last_synced_at },
       klaviyo:   { connected: !!klaviyo?.connected,   detail: klaviyo?.account_name,         lastSynced: klaviyo?.last_synced_at },
-      instagram: { connected: !!instagram?.connected, detail: instagram?.reason === 'token_expired' ? 'Token expired — paste a new one' : instagram?.username ? `@${instagram.username}` : undefined, savedUserId: instagram?.ig_user_id },
+      instagram: { connected: !!instagram?.connected, detail: instagram?.reason === 'token_expired' ? 'Token expired — paste a new one' : instagram?.username ? `@${instagram.username}${igEnds}` : undefined, savedUserId: instagram?.ig_user_id },
       meta_ads:  { connected: !!metaAds?.connected,   detail: metaAds?.account_name },
       gmail:     { connected: !!gmail?.connected },
     })

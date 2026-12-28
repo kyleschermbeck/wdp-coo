@@ -141,11 +141,11 @@ async function buildBriefData(db: Client): Promise<BriefData> {
     })
   }
 
-  // Klaviyo email metrics (stored as 30-day counts, so derive rates)
-  const kcount = async (like: string) => ((await db.execute({sql: `SELECT value_30d FROM klaviyo_metrics WHERE LOWER(metric_name) LIKE ? LIMIT 1`, args: [like]})).rows[0] as unknown as { value_30d: number } | undefined)?.value_30d ?? null
-  const received = await kcount('%received%')
-  const opened = await kcount('%open%')
-  const clicked = await kcount('%click%')
+  // Klaviyo email metrics (stored as 90-day counts, so derive rates)
+  const kcount = async (like: string) => ((await db.execute({sql: `SELECT value_30d FROM klaviyo_metrics WHERE metric_name = ?`, args: [like]})).rows[0] as unknown as { value_30d: number } | undefined)?.value_30d ?? null
+  const received = await kcount('Received Email')
+  const opened = await kcount('Opened Email')
+  const clicked = await kcount('Clicked Email')
   const listSize = (await db.execute({sql: `SELECT SUM(profile_count) as total FROM klaviyo_lists`, args: []})).rows[0] as unknown as { total: number | null } | undefined
 
   if (received && received > 0 && (opened !== null || clicked !== null)) {
@@ -154,7 +154,7 @@ async function buildBriefData(db: Client): Promise<BriefData> {
     sections.push({
       icon: 'email',
       color: (openPct !== null && openPct < 30) ? 'warning' : 'neutral',
-      label: 'Klaviyo · Email performance (30 days)',
+      label: 'Klaviyo · Email performance (90 days)',
       value: [
         openPct !== null ? `${openPct}% open rate` : null,
         clickPct !== null ? `${clickPct}% click rate` : null,
@@ -334,7 +334,7 @@ export async function POST() {
   const marketingParts: string[] = []
   if (igConnected?.username) marketingParts.push(`Instagram: @${igConnected.username} connected`)
   if ((klaviyoLists as unknown[]).length) marketingParts.push(`Email lists: ${JSON.stringify(klaviyoLists)}`)
-  if ((klaviyoMetrics as unknown[]).length) marketingParts.push(`Email metrics (30d): ${JSON.stringify(klaviyoMetrics)}`)
+  if ((klaviyoMetrics as unknown[]).length) marketingParts.push(`Email metrics (last 90 days): ${JSON.stringify(klaviyoMetrics)}`)
 
   const context = [
     `Date: ${dateStr}`,
