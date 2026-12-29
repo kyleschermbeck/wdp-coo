@@ -65,6 +65,10 @@ export interface Account {
   // What Kyle marked reviewed (2026-12-29): the wording itself, so any rewrite reads as not reviewed again.
   draft_ok: string | null
   ig_ok: string | null
+  // "Push to Gmail": the Gmail thread of the draft, and the wording it holds.
+  gm_thread: string | null
+  gm_key: string | null
+  gm_on: string | null
   draft_subject: string | null
   draft_channel: string | null
   draft_why: string | null
@@ -151,7 +155,7 @@ export function ensureCrm(db: Client): Promise<void> {
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
       try { await db.execute(`ALTER TABLE crm_log ADD COLUMN edited_at TEXT`) } catch { /* already exists */ }
       // Suggested message columns (added 2026-12-05; safe no-op once present).
-      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT', 'ig_text TEXT', 'ig_why TEXT', 'ig_by TEXT', 'ig_on TEXT', 'fu_email_1 TEXT', 'fu_email_2 TEXT', 'fu_ig_1 TEXT', 'fu_ig_2 TEXT', 'fu_by TEXT', 'fu_on TEXT', 'draft_ok TEXT', 'ig_ok TEXT']) {
+      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT', 'ig_text TEXT', 'ig_why TEXT', 'ig_by TEXT', 'ig_on TEXT', 'fu_email_1 TEXT', 'fu_email_2 TEXT', 'fu_ig_1 TEXT', 'fu_ig_2 TEXT', 'fu_by TEXT', 'fu_on TEXT', 'draft_ok TEXT', 'ig_ok TEXT', 'gm_thread TEXT', 'gm_key TEXT', 'gm_on TEXT']) {
         try { await db.execute(`ALTER TABLE crm_accounts ADD COLUMN ${col}`) } catch { /* already exists */ }
       }
     })().catch(e => { ready = null; throw e })

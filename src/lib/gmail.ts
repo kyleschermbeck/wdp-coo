@@ -195,6 +195,26 @@ export async function createDraft(to: string, subject: string, body: string): Pr
   return { draftId: res.data.id ?? '', messageId: res.data.message?.id ?? null }
 }
 
+/** A draft with ready-made HTML, for the CRM's "Push to Gmail". Never sends. Base64 body, so long lines and emoji survive. */
+export async function createHtmlDraft(to: string, subject: string, html: string): Promise<{ draftId: string; threadId: string | null }> {
+  const gmail = await getGmailClient()
+  if (!gmail) throw new Error('Gmail is not connected')
+  const res = await gmail.users.drafts.create({ userId: 'me', requestBody: { message: { raw: Buffer.from(htmlMessage(to, subject, html)).toString('base64url') } } })
+  return { draftId: res.data.id ?? '', threadId: res.data.message?.threadId ?? null }
+}
+
+export function htmlMessage(to: string, subject: string, html: string): string {
+  return [
+    `To: ${to}`,
+    `Subject: =?UTF-8?B?${Buffer.from(subject, 'utf-8').toString('base64')}?=`,
+    'MIME-Version: 1.0',
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    Buffer.from(html, 'utf-8').toString('base64').replace(/.{76}/g, '$&\r\n'),
+  ].join('\r\n')
+}
+
 export async function sendHtmlEmail(to: string, subject: string, html: string) {
   const gmail = await getGmailClient()
   if (!gmail) throw new Error('Not authenticated')

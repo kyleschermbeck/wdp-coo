@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { AGENT_NAME, CHANNEL_LABEL, DRAFT_CHANNELS, STAGE_LABEL, TYPE_LABEL, reviewKey, type Account, type AccountType, type Stage } from '@/lib/crm'
+import { DRAFT_EMOJI, withEmoji } from '@/lib/draftEmoji'
 import { LINKED_RE, toEmailHtml, toPlain, urlsIn } from '@/lib/emailLinks'
 
 // Small shared pieces for the CRM screens (A34). Styles live in src/app/(cs)/cs.css.
@@ -75,7 +76,7 @@ export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account
   )
 }
 
-type DraftAccount = Pick<Account, 'id' | 'stage' | 'email' | 'instagram' | 'website' | 'phone' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on' | 'draft_ok' | 'ig_ok' | 'ig_text' | 'ig_why' | 'ig_by' | 'ig_on'>
+type DraftAccount = Pick<Account, 'id' | 'stage' | 'email' | 'instagram' | 'website' | 'phone' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on' | 'draft_ok' | 'ig_ok' | 'gm_key' | 'ig_text' | 'ig_why' | 'ig_by' | 'ig_on'>
 
 /**
  * The account's suggested message (Kyle, 2026-12-05). Agents write it straight into the CRM; Kyle reads it here,
@@ -97,6 +98,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const [err, setErr] = useState<string | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const [editing, setEditing] = useState(false)
+  const [emoji, setEmoji] = useState<string>(DRAFT_EMOJI[0])
   const draftChannel = ig ? 'instagram' : a.draft_channel ?? 'email'
   // "Sent via" defaults to the draft's channel, but a draft written for email on a shop with no email is usually sent by Instagram.
   const [via, setVia] = useState(() => draftChannel === 'email' && !a.email && a.instagram ? 'instagram' : draftChannel)
@@ -109,6 +111,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const changed = text !== (dText ?? '') || (!ig && subject !== (a.draft_subject ?? ''))
   const author = dBy === 'kyle' ? 'Edited by you' : `Suggested by ${AGENT_NAME[dBy ?? ''] ?? dBy ?? 'an agent'}`
   const slotArg = ig ? { slot: 'instagram' } : {}
+  const inDrafts = !ig && a.gm_key === reviewKey(a.draft_subject, a.draft_text)
   // An agent's message is "Not reviewed" until Kyle marks it, or edits and saves it.
   const byAgent = dBy !== 'kyle'
   const reviewed = ig ? a.ig_ok === a.ig_text : a.draft_ok === reviewKey(a.draft_subject, a.draft_text)
@@ -142,6 +145,12 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const saveContacts = async () => {
     setBusy('contacts'); setErr(null)
     try { await api(`/api/crm/accounts/${a.id}`, { method: 'PATCH', body: JSON.stringify(cf) }); setContacts(false); onDone() } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
+  }
+  const push = async () => {
+    if (inDrafts && !confirm('This message is already in your Gmail drafts. Make another copy?')) return
+    setBusy('gmail'); setErr(null)
+    try { onDone(await api(`/api/crm/accounts/${a.id}/gmail-draft`, { method: 'POST', body: JSON.stringify({ emoji }) })) }
+    catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
   }
   const sentNote = channel === 'email' && subject.trim() ? `Subject: ${subject.trim()}\n\n${toPlain(text)}` : toPlain(text)
   const sm = compact ? ' sm' : ''
@@ -183,6 +192,18 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
               )}
             </>
           )}
+        </div>
+      )}
+      {/* Email drafts only: a message written for Faire stays on Faire. */}
+      {!ig && draftChannel === 'email' && channel === 'email' && a.email && (
+        <div className="draft-gmail">
+          <button type="button" className={`btn dark${sm}`} disabled={!!busy || changed || !subject.trim()} onClick={push}>{busy === 'gmail' ? 'Making the draft…' : inDrafts ? 'Push again' : 'Push to Gmail'}</button>
+          <select className="inp" value={emoji} onChange={e => setEmoji(e.target.value)} aria-label="Emoji for the subject" title="Added to the end of the subject">
+            {DRAFT_EMOJI.map(x => <option key={x} value={x}>{x}</option>)}
+          </select>
+          {inDrafts
+            ? <span className="small muted"><span className="pill done">In Gmail drafts</span> <a href="https://mail.google.com/mail/#drafts" target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>Open drafts</a> and press Send.</span>
+            : <span className="small muted">{changed ? 'Save your edits first.' : <>Subject will read: <b>{withEmoji(subject.trim(), emoji)}</b></>}</span>}
         </div>
       )}
       <div className="acts">

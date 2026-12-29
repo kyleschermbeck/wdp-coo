@@ -438,3 +438,7 @@ button.tbar.on em { font-weight: 700; color: var(--fg); }
 .crm-task { display: flex; flex-direction: column; gap: 4px; padding: 9px 11px; margin-top: 8px; border: 1px solid var(--line2); border-radius: 10px; text-decoration: none; color: inherit; }
 .crm-task:hover { background: var(--hover); }
 .crm-task-t { font-weight: 500; }
+
+/* Push to Gmail row on a suggested email */
+.draft-gmail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.draft-gmail select.inp { width: auto; }

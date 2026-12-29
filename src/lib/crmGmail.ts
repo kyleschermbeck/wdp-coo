@@ -1,6 +1,7 @@
 import type { Client } from '@libsql/client'
-import { ensureCrm, runAction } from './crm'
+import { ensureCrm, reviewKey, runAction } from './crm'
 import { etDay } from './dateRange'
+import { toPlain } from './emailLinks'
 import { getGmailClient } from './gmail'
 
 // Gmail sent-mail matching for the CRM (Kyle, 2026-12-07). When Kyle sends an email from hello@ to someone who is a CRM
@@ -11,8 +12,10 @@ import { getGmailClient } from './gmail'
 //   - At most one send per account per check. An account already Contacted counts a new email as a follow-up only when it
 //     was sent on a later day than the first contact, so tapping the button yourself never double counts.
 //   - Every message looked at is remembered (crm_gmail_seen), so nothing is logged twice.
+//   - A draft made with "Push to Gmail" is recognised by its thread when it goes out: its exact text is logged, the
+//     suggestion is cleared and the next pre-written follow-up moves up, as "I sent it" would (2026-12-29).
 
-export interface SentMessage { id: string; to: string[]; subject: string; ms: number }
+export interface SentMessage { id: string; to: string[]; subject: string; ms: number; thread?: string }
 export type SentProvider = (sinceSec: number, skip: Set<string>) => Promise<SentMessage[]>
 export interface Logged { account_id: number; name: string; subject: string; on: string }
 export interface SyncResult { status: 'ok' | 'not_connected' | 'throttled' | 'error'; checked: number; logged: Logged[]; at: string; message?: string }
@@ -48,7 +51,7 @@ export const gmailSentProvider: SentProvider = async (sinceSec, skip) => {
     const batch = await Promise.all(ids.slice(i, i + 10).map(id => gmail.users.messages.get({ userId: 'me', id, format: 'metadata', metadataHeaders: ['To', 'Cc', 'Subject'] })))
     for (const g of batch) {
       const h = (n: string) => g.data.payload?.headers?.find(x => x.name?.toLowerCase() === n.toLowerCase())?.value ?? ''
-      out.push({ id: String(g.data.id), to: emailsIn(`${h('To')} ${h('Cc')}`), subject: h('Subject') || '(no subject)', ms: Number(g.data.internalDate) || Date.now() })
+      out.push({ id: String(g.data.id), to: emailsIn(`${h('To')} ${h('Cc')}`), subject: h('Subject') || '(no subject)', ms: Number(g.data.internalDate) || Date.now(), thread: g.data.threadId ?? undefined })
     }
   }
   return out
@@ -71,7 +74,7 @@ export async function syncSentMail(db: Client, provider: SentProvider, opts: { f
     return { status: m === 'not_connected' ? 'not_connected' : 'error', checked: 0, logged: [], at, message: m === 'not_connected' ? 'Gmail is not connected.' : 'Could not read Gmail just now.' }
   }
 
-  const accounts = (await db.execute(`SELECT id, name, stage, email, contacted_on FROM crm_accounts`)).rows
+  const accounts = (await db.execute(`SELECT id, name, stage, email, contacted_on, draft_subject, draft_text, gm_thread, gm_key FROM crm_accounts`)).rows
   const byEmail = new Map<string, Set<number>>()
   const add = (email: unknown, id: number) => { for (const e of emailsIn(String(email ?? ''))) { if (!byEmail.has(e)) byEmail.set(e, new Set()); byEmail.get(e)!.add(id) } }
   for (const a of accounts) add(a.email, Number(a.id))
@@ -85,6 +88,18 @@ export async function syncSentMail(db: Client, provider: SentProvider, opts: { f
     for (const e of m.to) for (const id of byEmail.get(e) ?? []) hits.add(id)
     let outcome = hits.size ? 'skipped' : 'no_match'
     let firstId: number | null = null
+    // The draft pushed from the CRM, now sent: matched by its thread, so an edited subject or recipient still counts.
+    const pushed = m.thread ? accounts.find(a => String(a.gm_thread ?? '') === m.thread) : undefined
+    if (pushed && String(pushed.stage) !== 'declined' && pushed.draft_text && String(pushed.gm_key) === reviewKey(pushed.draft_subject as string | null, String(pushed.draft_text))) {
+      const id = Number(pushed.id), day = etDay(m.ms)
+      await runAction(db, id, { action: 'sent', draft: true, on: day, how: 'email', note: `Subject: ${m.subject.slice(0, 200)}\n\n${toPlain(String(pushed.draft_text))}` }, 'system')
+      await db.execute({ sql: `UPDATE crm_accounts SET gm_thread = NULL, gm_key = NULL, gm_on = NULL WHERE id = ?`, args: [id] })
+      pushed.gm_thread = null
+      done.add(id)
+      logged.push({ account_id: id, name: String(pushed.name), subject: m.subject, on: day })
+      firstId = id
+      outcome = 'logged'
+    }
     for (const id of hits) {
       firstId ??= id
       const a = acct.get(id)!
