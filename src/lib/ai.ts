@@ -24,7 +24,7 @@ const CATEGORY_DESCRIPTIONS = `
 `
 
 const BUSINESS_CONTEXT = `
-Weeknight Dinner Party is a small spice blend brand that sells 10 artisanal spice blends (like "Just Dill With It", "Make No Mis-Steak", "Let's Taco-Bout It"). They sell wholesale to retail stores and direct-to-consumer. The email address is hello@agoodworkstudio.com.
+Weeknight Dinner Party is a growing spice blend brand that sells 10 artisanal spice blends (like "Just Dill With It", "Make No Mis-Steak", "Let's Taco-Bout It"). They sell wholesale to retail stores and direct-to-consumer. The email address is hello@agoodworkstudio.com.
 `
 
 export async function analyzeEmail(
