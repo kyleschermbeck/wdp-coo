@@ -10,5 +10,6 @@ export default async function CrmAccountPage({ params }: { params: Promise<{ id:
   if (!Number.isInteger(id) || id <= 0) notFound()
   const plan = await getCsuiteSnapshot()
   const epics = plan.state === 'ok' ? (plan.snapshot.epics ?? []).map(e => ({ num: e.num, id: e.id, title: e.title })) : []
-  return <div className="cs-page"><div className="cs-body" style={{ paddingTop: 16 }}><CrmAccount id={id} epics={epics} /></div></div>
+  const tasks = plan.state === 'ok' ? plan.snapshot.actions.flatMap(a => (a.num == null ? [] : [{ num: a.num, title: a.title, status: a.status, owner: a.owner, due: a.due ?? null }])) : []
+  return <div className="cs-page"><div className="cs-body" style={{ paddingTop: 16 }}><CrmAccount id={id} epics={epics} tasks={tasks} /></div></div>
 }

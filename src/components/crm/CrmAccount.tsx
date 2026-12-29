@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { AGENT_NAME as FIRST, LOG_KINDS, LOG_LABEL, STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, needsContact, type Account, type LogEntry, type Person } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
+import { AccountTasks, tasksFor, type TaskRef } from './AccountTasks'
 import { CreateTask, type TaskEpic } from './CreateTask'
 import { StageStrip, Timeline } from './Journey'
 import { QuickActions, StagePill, SuggestedMessage, act, api, fmtDay, typeLabel } from './shared'
@@ -21,7 +22,7 @@ const link = (v: string | null, kind: 'web' | 'ig' | 'mail' | 'tel') => {
   return <a href={href} target={kind === 'web' || kind === 'ig' ? '_blank' : undefined} rel="noreferrer">{v}</a>
 }
 
-export function CrmAccount({ id, epics = [] }: { id: number; epics?: TaskEpic[] }) {
+export function CrmAccount({ id, epics = [], tasks = [] }: { id: number; epics?: TaskEpic[]; tasks?: TaskRef[] }) {
   const router = useRouter()
   const [d, setD] = useState<Out | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -103,6 +104,8 @@ export function CrmAccount({ id, epics = [] }: { id: number; epics?: TaskEpic[] 
         </div>
 
         <div>
+          <AccountTasks shop={a.name} tasks={tasksFor(a.name, d.log, tasks)} />
+
           {d.orders && d.orders.length > 0 && d.totals && <Orders orders={d.orders} totals={d.totals} />}
 
           <ContactCard key={`${a.website}|${a.instagram}|${a.email}|${a.phone}`} a={a} onSave={patch} />

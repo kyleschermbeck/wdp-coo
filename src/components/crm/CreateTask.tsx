@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { ListPlus, X } from 'lucide-react'
 import { TASK_OWNERS } from '@/lib/csRoles'
@@ -16,6 +17,7 @@ export function CreateTask({ shop, epics, followUp, today, onNote }: {
   shop: string; epics: TaskEpic[]; followUp: string | null; today: string; onNote: (note: string) => Promise<void>
 }) {
   const wholesale = epics.find(e => /wholesale|outreach/i.test(e.title)) ?? epics[0]
+  const router = useRouter()
   const [open, setOpen] = useState(false)
   const [what, setWhat] = useState('')
   const [owner, setOwner] = useState('kyle')
@@ -40,6 +42,7 @@ export function CreateTask({ shop, epics, followUp, today, onNote }: {
       if (!r.ok || !j.num) throw new Error(j.error ?? 'Could not save')
       setOpen(false); setWhat(''); setSteps(''); setMade(j.num)
       await onNote(`Task A${j.num} added: ${task}`)
+      router.refresh()
     } catch (e) { setErr((e as Error).message) } finally { setBusy(false) }
   }
 

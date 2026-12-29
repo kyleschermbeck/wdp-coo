@@ -433,3 +433,8 @@ button.tbar.on em { font-weight: 700; color: var(--fg); }
   .focus-card, .next-grid > *, .ttrack i, .prog-track i, .trend-portal .tk-side, .td-card, .td-line i { animation: none; }
   .next-grid > .wi-row, .next-grid .fu > summary, .more-grid > .wi-row { transition: none; }
 }
+
+/* Tasks card on a CRM account: each row is a link to its ticket */
+.crm-task { display: flex; flex-direction: column; gap: 4px; padding: 9px 11px; margin-top: 8px; border: 1px solid var(--line2); border-radius: 10px; text-decoration: none; color: inherit; }
+.crm-task:hover { background: var(--hover); }
+.crm-task-t { font-weight: 500; }
