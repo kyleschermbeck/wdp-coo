@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useState } from 'react'
 import { AGENT_NAME as FIRST, LOG_KINDS, LOG_LABEL, STAGES, STAGE_LABEL, TYPES, TYPE_LABEL, needsContact, type Account, type LogEntry, type Person } from '@/lib/crm'
 import { etDay } from '@/lib/dateRange'
+import { CreateTask, type TaskEpic } from './CreateTask'
 import { StageStrip, Timeline } from './Journey'
 import { QuickActions, StagePill, SuggestedMessage, act, api, fmtDay, typeLabel } from './shared'
 
@@ -20,7 +21,7 @@ const link = (v: string | null, kind: 'web' | 'ig' | 'mail' | 'tel') => {
   return <a href={href} target={kind === 'web' || kind === 'ig' ? '_blank' : undefined} rel="noreferrer">{v}</a>
 }
 
-export function CrmAccount({ id }: { id: number }) {
+export function CrmAccount({ id, epics = [] }: { id: number; epics?: TaskEpic[] }) {
   const router = useRouter()
   const [d, setD] = useState<Out | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -59,6 +60,7 @@ export function CrmAccount({ id }: { id: number }) {
           {a.needs_research ? <span className="pill wait">Needs research</span> : null}
           <span className="muted small">{a.added_by === 'system' ? 'Added from Shopify orders' : `Added by ${who(a.added_by)}`}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}</span>
         </div>
+        <CreateTask shop={a.name} epics={epics} followUp={a.next_follow_up} today={today} onNote={note => doAct({ action: 'log', kind: 'note', note })} />
       </div>
       {err && <p className="err">{err}</p>}
 
@@ -249,7 +251,7 @@ function LogRow({ l, byName, onSave, onDelete }: { l: LogEntry; byName: string; 
       <div className="ev">
         <span className="tm">{fmtDay(l.occurred_on)}</span>
         <span className="tx"><b>{LOG_LABEL[l.kind] ?? l.kind}</b> <span className="muted small">({byName}{l.edited_at ? ', edited' : ''})</span>
-          <span className={long && !open ? 'clamp2' : undefined} style={{ display: long && !open ? undefined : 'block', whiteSpace: long && open ? 'pre-wrap' : undefined }}>{l.summary}</span>
+          <span className={long && !open ? 'clamp2' : undefined} style={{ display: long && !open ? undefined : 'block', whiteSpace: long && open ? 'pre-wrap' : undefined }}><TaskLink text={l.summary} /></span>
           {long && <><button type="button" className="linkbtn small" onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show all'}</button>{' '}</>}
           <button type="button" className="linkbtn small" onClick={() => { setNote(l.summary); setOn(l.occurred_on); setEditing(true) }}>Edit</button>{' '}
           {l.kind !== 'order' && (confirming ? (
@@ -356,6 +358,12 @@ function DeclineForm({ onDecline, onCancel, today }: { onDecline: (b: Record<str
       <div className="acts"><button className="btn dark" disabled={!reason || (reason === 'not_a_fit' && note.trim().length < 3)}>Save</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
     </form>
   )
+}
+
+/** A log note about a task ("Task A58 added: …") links to its ticket. */
+function TaskLink({ text }: { text: string }) {
+  const m = /^Task A(\d+)/.exec(text)
+  return m ? <><Link href={`/work/${m[1]}`} style={{ textDecoration: 'underline' }}>{m[0]}</Link>{text.slice(m[0].length)}</> : <>{text}</>
 }
 
 /** Shows text with any web addresses as links (sources are usually URLs). */
