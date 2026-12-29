@@ -136,11 +136,11 @@ export function CrmAccount({ id, epics = [] }: { id: number; epics?: TaskEpic[] 
 
           <section className="card">
             <h3 className="card-h"><span>Remove</span></h3>
-            {a.stage === 'prospect' && (declining
-              ? <DeclineForm onCancel={() => setDeclining(false)} onDecline={async b => { await doAct({ action: 'decline', ...b }); setDeclining(false) }} today={today} />
+            {a.stage !== 'declined' && (declining
+              ? <DeclineForm prospect={a.stage === 'prospect'} onCancel={() => setDeclining(false)} onDecline={async b => { await doAct({ action: 'decline', ...b }); setDeclining(false) }} today={today} />
               : <>
                   <p className="small muted" style={{ marginTop: 0 }}>Decline keeps the record, so agents never suggest it again.</p>
-                  <div className="acts"><button className="btn" onClick={() => setDeclining(true)}>Decline this prospect</button></div>
+                  <div className="acts"><button className="btn" onClick={() => setDeclining(true)}>{a.stage === 'prospect' ? 'Decline this prospect' : 'Not a fit (decline)'}</button></div>
                 </>)}
             {a.stage !== 'declined' && (closing
               ? (
@@ -326,15 +326,16 @@ function ReasonForm({ label, submit, danger, onSubmit, onCancel }: { label: stri
   )
 }
 
-function DeclineForm({ onDecline, onCancel, today }: { onDecline: (b: Record<string, string>) => Promise<void>; onCancel: () => void; today: string }) {
-  const [reason, setReason] = useState<'already_contacted' | 'not_a_fit' | ''>('')
+function DeclineForm({ prospect, onDecline, onCancel, today }: { prospect: boolean; onDecline: (b: Record<string, string>) => Promise<void>; onCancel: () => void; today: string }) {
+  // "Already reached out" only makes sense before a first message is logged.
+  const [reason, setReason] = useState<'already_contacted' | 'not_a_fit' | ''>(prospect ? '' : 'not_a_fit')
   const [how, setHow] = useState('email')
   const [on, setOn] = useState(today)
   const [note, setNote] = useState('')
   return (
     <form className="frm" onSubmit={async e => { e.preventDefault(); if (!reason) return; await onDecline(reason === 'already_contacted' ? { reason, how, on, note } : { reason, note }) }}>
       <div className="chips">
-        <button type="button" className={`chip${reason === 'already_contacted' ? ' on' : ''}`} onClick={() => setReason('already_contacted')}>I already reached out</button>
+        {prospect && <button type="button" className={`chip${reason === 'already_contacted' ? ' on' : ''}`} onClick={() => setReason('already_contacted')}>I already reached out</button>}
         <button type="button" className={`chip${reason === 'not_a_fit' ? ' on' : ''}`} onClick={() => setReason('not_a_fit')}>Not a fit</button>
       </div>
       {reason === 'already_contacted' && (
