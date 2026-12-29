@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react'
 import Link from 'next/link'
 import { AGENT_NAME, CHANNEL_LABEL, DRAFT_CHANNELS, STAGE_LABEL, TYPE_LABEL, type Account, type AccountType, type Stage } from '@/lib/crm'
+import { LINKED_RE, toEmailHtml, toPlain, urlsIn } from '@/lib/emailLinks'
 
 // Small shared pieces for the CRM screens (A34). Styles live in src/app/(cs)/cs.css.
 
@@ -81,24 +82,6 @@ type DraftAccount = Pick<Account, 'id' | 'stage' | 'email' | 'instagram' | 'webs
  * edits if he likes, copies it, sends it himself (Faire, Gmail, Instagram) and taps "Sent it", which logs the exact text.
  * Nothing on this card sends anything. Remount with a key on draft_on + draft_text so edits reset when it changes.
  */
-const URL_RE = /https?:\/\/[^\s<>]*[^\s<>.,;:!?)'"]/g
-const urlsIn = (t: string) => [...new Set(t.match(URL_RE) ?? [])]
-const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-// Linked words (Kyle, 2026-12-29): [order on Faire](https://...). Only an email can hide the address; elsewhere it is written out.
-const LINKED_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)/g
-const ANY_LINK_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)|(https?:\/\/[^\s<>]*[^\s<>.,;:!?)'"])/g
-const toPlain = (t: string) => t.replace(LINKED_RE, '$1 ($2)')
-/** The message as HTML with linked words and web addresses as real hyperlinks, so pasting into Gmail keeps them. */
-function toHtml(t: string) {
-  let out = '', last = 0
-  for (const m of Array.from(t.matchAll(ANY_LINK_RE))) {
-    const href = m[2] ?? m[3]
-    out += `${esc(t.slice(last, m.index))}<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(m[1] ?? href)}</a>`
-    last = (m.index ?? 0) + m[0].length
-  }
-  return (out + esc(t.slice(last))).replace(/\n/g, '<br>')
-}
-
 export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount; onDone: (r?: unknown) => void; compact?: boolean; slot?: 'instagram' }) {
   // slot="instagram" shows the second suggested message (the Instagram DM that goes with the email) with its own buttons.
   const ig = slot === 'instagram'
@@ -128,6 +111,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
     setBusy(key); setErr(null)
     try { onDone(await act(a.id, body)) } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
   }
+  const hasLinks = urlsIn(text).length > 0
   const hasLinked = text.search(LINKED_RE) >= 0
   const linkWords = () => {
     const el = box.current
@@ -145,7 +129,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
     try {
       // Email keeps real hyperlinks when pasted. Faire messages, texts and DMs are plain text, where Faire links a pasted address itself.
       if (channel === 'email' && typeof ClipboardItem !== 'undefined' && urlsIn(text).length) {
-        await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([toHtml(text)], { type: 'text/html' }), 'text/plain': new Blob([toPlain(text)], { type: 'text/plain' }) })])
+        await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([toEmailHtml(text)], { type: 'text/html' }), 'text/plain': new Blob([toPlain(text)], { type: 'text/plain' }) })])
       } else await navigator.clipboard.writeText(toPlain(text))
       setCopied(true); setTimeout(() => setCopied(false), 2000)
     } catch { setErr('Could not copy. Select the text and copy it by hand.') }
@@ -172,13 +156,15 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
           {channel === 'email' && <label>Subject<input className="inp" value={subject} onChange={e => setSubject(e.target.value)} /></label>}
           <textarea ref={box} className="inp" rows={compact ? 6 : 9} value={text} onChange={e => setText(e.target.value)} aria-label={ig ? 'Suggested Instagram message' : 'Suggested message'} />
           {channel === 'email' && <div className="acts"><button type="button" className="btn sm" onClick={linkWords} title="Highlight words in the message, then add the web address they should open.">Link words</button></div>}
-          {channel === 'email' && hasLinked && (
+          {channel === 'email' && hasLinks && (
             <div>
-              <p className="small muted">How it will paste into your email:</p>
-              <p className="tx draft-preview" dangerouslySetInnerHTML={{ __html: toHtml(text) }} />
+              <p className="small muted">How Copy pastes it into your email (links are added for you):</p>
+              <p className="tx draft-preview" dangerouslySetInnerHTML={{ __html: toEmailHtml(text) }} />
             </div>
           )}
-          {channel !== 'email' && hasLinked && <p className="small muted">This channel is plain text, so Copy writes each link as words (address).</p>}
+          {channel !== 'email' && (hasLinks || hasLinked) && <p className="small muted">{draftChannel === 'email'
+            ? 'Choose "Sent via Email" below to turn the addresses into linked words.'
+            : 'Instagram and Faire messages are plain text, so the web address stays visible.'}</p>}
           {urlsIn(text).length > 0 && (
             <p className="small muted draft-links">Links in this message: {urlsIn(text).map((u, i) => <span key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noopener noreferrer">{u.replace(/^https?:\/\/(www\.)?/, '')}</a></span>)}</p>
           )}
