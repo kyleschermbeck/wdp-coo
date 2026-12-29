@@ -447,3 +447,39 @@ button.tbar.on em { font-weight: 700; color: var(--fg); }
 button.pill-btn { border: 0; cursor: pointer; font-family: inherit; }
 button.pill-btn:hover:not(:disabled) { filter: brightness(0.95); text-decoration: underline; }
 button.pill-btn:disabled { cursor: default; }
+
+/* Email and Instagram side by side on a CRM account; a switcher where there is not room for two */
+@media (min-width: 768px) { .cols.wide { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); } }
+.lanes { container-type: inline-size; }
+.lane-tabs { display: none; }
+.lane-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.lane { min-width: 0; border: 1px solid var(--line2); border-radius: 12px; padding: 10px; background: #fff; }
+.lane-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.lane-steps { list-style: none; display: flex; gap: 4px; margin: 8px 0 0; padding: 0; }
+.lane-steps li { flex: 1; min-width: 0; font-size: 10.5px; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; border-top: 3px solid var(--line2); padding-top: 4px; }
+.lane-steps li.done { border-top-color: var(--thyme-fg); color: var(--thyme-fg); }
+.lane-steps li.cur { border-top-color: var(--fg); color: var(--fg); font-weight: 600; }
+.lane .draft { margin: 8px 0 0; }
+.lane .draft textarea { font-size: 14px; }
+.lane-none { margin: 10px 0 2px; }
+.lane-later { margin-top: 8px; }
+.lane-later summary, .draft-why summary { cursor: pointer; }
+.lane-later p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 2px 0 8px; }
+.draft-why p { margin: 4px 0 0; }
+@container (max-width: 519px) {
+  .lane-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .lane-tabs button { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 52px; padding: 8px 6px; font: inherit; color: inherit; background: #fff; border: 1px solid var(--line2); border-radius: 10px; cursor: pointer; }
+  .lane-tabs button[aria-pressed="true"] { border: 2px solid var(--fg); background: #fffdf8; }
+  .lane-grid { display: block; }
+  .lane { border: 0; padding: 0; }
+  .lane:not(.on) { display: none; }
+  .lane-h { display: none; }
+}
+@media (max-width: 640px) {
+  /* The phone screen is narrow: the two-channel box uses the space the timeline line would take. */
+  .tl > li.tl-now.two { padding-left: 0; }
+  .tl > li.tl-now.two::before, .tl > li.tl-now.two::after { display: none; }
+  .tl > li.tl-now.two .tl-box { padding: 10px; }
+  .lane .draft { padding: 10px; }
+  .lane .draft textarea { font-size: 16px; }
+}

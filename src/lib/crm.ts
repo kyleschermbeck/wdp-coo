@@ -1,5 +1,6 @@
 import type { Client, InValue } from '@libsql/client'
 import { addDays, etDay, isDay } from './dateRange'
+import { laneState, scheduleFromLanes, type LaneKey } from './crmLanes'
 
 // CRM (ticket A34, slice 1: outreach). One record per account: a business or a person, with its
 // contact people, a conversation log, a stage and the next follow-up date.
@@ -95,7 +96,7 @@ export function needsContact(a: Pick<Account, 'kind' | 'website' | 'instagram' |
   return a.kind === 'business' && !CONTACT_KEYS.some(k => String(a[k] ?? '').trim())
 }
 export interface Person { id: number; account_id: number; name: string; role: string | null; email: string | null; phone: string | null; instagram: string | null; source: string | null }
-export interface LogEntry { id: number; account_id: number; kind: LogKind; summary: string; occurred_on: string; by: string; created_at: string; edited_at?: string | null }
+export interface LogEntry { id: number; account_id: number; kind: LogKind; summary: string; occurred_on: string; by: string; created_at: string; edited_at?: string | null; channel?: string | null }
 
 let ready: Promise<void> | null = null
 
@@ -154,6 +155,8 @@ export function ensureCrm(db: Client): Promise<void> {
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_accounts_due ON crm_accounts (next_follow_up)`)
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
       try { await db.execute(`ALTER TABLE crm_log ADD COLUMN edited_at TEXT`) } catch { /* already exists */ }
+      // Which channel a sent message went out on (2026-12-29), so follow-ups count per channel.
+      try { await db.execute(`ALTER TABLE crm_log ADD COLUMN channel TEXT`) } catch { /* already exists */ }
       // Suggested message columns (added 2026-12-05; safe no-op once present).
       for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT', 'ig_text TEXT', 'ig_why TEXT', 'ig_by TEXT', 'ig_on TEXT', 'fu_email_1 TEXT', 'fu_email_2 TEXT', 'fu_ig_1 TEXT', 'fu_ig_2 TEXT', 'fu_by TEXT', 'fu_on TEXT', 'draft_ok TEXT', 'ig_ok TEXT', 'gm_thread TEXT', 'gm_key TEXT', 'gm_on TEXT']) {
         try { await db.execute(`ALTER TABLE crm_accounts ADD COLUMN ${col}`) } catch { /* already exists */ }
@@ -306,8 +309,8 @@ const clean = (v: unknown, max = 2000): string | null => {
 
 export class CrmError extends Error { constructor(msg: string, public status = 400) { super(msg) } }
 
-export async function addLog(db: Client, accountId: number, kind: LogKind, summary: string, by: string, on = today()) {
-  await db.execute({ sql: `INSERT INTO crm_log (account_id, kind, summary, occurred_on, by) VALUES (?, ?, ?, ?, ?)`, args: [accountId, kind, summary.slice(0, 4000), on, by] })
+export async function addLog(db: Client, accountId: number, kind: LogKind, summary: string, by: string, on = today(), channel: string | null = null) {
+  await db.execute({ sql: `INSERT INTO crm_log (account_id, kind, summary, occurred_on, by, channel) VALUES (?, ?, ?, ?, ?, ?)`, args: [accountId, kind, summary.slice(0, 4000), on, by, channel] })
   await db.execute({ sql: `UPDATE crm_accounts SET last_activity_on = CASE WHEN last_activity_on IS NULL OR last_activity_on < ? THEN ? ELSE last_activity_on END, updated_at = datetime('now') WHERE id = ?`, args: [on, on, accountId] })
 }
 
@@ -476,6 +479,21 @@ export async function dropFollowUps(db: Client, id: number) {
   await setFields(db, id, f)
 }
 
+const logOf = async (db: Client, id: number) =>
+  rowsOf<LogEntry>(await db.execute({ sql: `SELECT kind, channel, occurred_on FROM crm_log WHERE account_id = ?`, args: [id] }))
+
+/** Sets a contacted shop's follow-up date from where its channels stand. `just` carries the count of the one just sent. */
+async function reschedule(db: Client, id: number, just?: { lane: LaneKey; sent: number }) {
+  const a = await mustGet(db, id)
+  if (a.stage !== 'contacted') return
+  const log = await logOf(db, id)
+  const lanes = (['main', 'instagram'] as const).map(k => laneState(a, log, k))
+  if (just) { const l = lanes.find(x => x.key === just.lane)!; if (just.sent > l.sent) l.sent = just.sent }
+  // An IG-only shop can carry its message in the main slot; count that channel once.
+  const next = scheduleFromLanes(lanes[0].channel === 'instagram' ? [lanes[1]] : lanes)
+  if (next) await setFields(db, id, { ...next })
+}
+
 /** After a message went out on a channel, moves that channel's next follow-up into its (now empty) message slot. */
 async function promoteFollowUp(db: Client, id: number, channel: 'email' | 'instagram', subject?: string | null) {
   const a = await mustGet(db, id)
@@ -526,30 +544,35 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
   const note = clean(x.note, x.draft ? 6000 : 2000)
   switch (x.action) {
     case 'sent': {
-      // A message went out. From a prospect (or a Not now retry) that is the first touch; while Contacted it is a follow-up.
+      // A message went out. From a prospect (or a Not now retry) that is the first touch. While Contacted, the first
+      // message on a channel is still a first message, whenever it goes; later ones on that channel are follow-ups.
       // When it was the suggested message, the log keeps the exact text Kyle sent and the suggestion is cleared.
       const ig = x.slot === 'instagram'
       const how = ig ? 'instagram' : HOW[x.how ?? ''] ?? HOW[x.draft ? a.draft_channel ?? '' : ''] ?? 'email'
+      // The plain "Follow-up sent" button does not say which channel.
+      const channel = ig || x.draft || x.how ? how : null
+      const lane: LaneKey = channel === 'instagram' ? 'instagram' : 'main'
+      const before = channel && a.stage === 'contacted' ? laneState(a, await logOf(db, id), lane).sent : 0
       if (x.draft) await setFields(db, id, ig ? NO_IG : NO_DRAFT)
+      const outreach = ['prospect', 'not_now', 'contacted'].includes(a.stage)
       if (a.stage === 'prospect' || a.stage === 'not_now') {
-        await addLog(db, id, how, note ?? 'First message sent.', by, on)
+        await addLog(db, id, how, note ?? 'First message sent.', by, on, channel)
         await changeStage(db, id, 'contacted', by, { on })
-      } else if (a.stage === 'contacted' && a.contacted_on === on) {
-        // Same day as the first touch (the email went out, now the Instagram message, or the other way round): part of
-        // the same first touch, so it is logged without moving the follow-up schedule.
-        await addLog(db, id, how, note ?? 'Message sent.', by, on)
+      } else if (a.stage === 'contacted' && (channel ? before === 0 : a.contacted_on === on)) {
+        await addLog(db, id, how, note ?? 'Message sent.', by, on, channel)
       } else if (a.stage === 'contacted') {
-        // A second channel sent the same day as a follow-up (email, then the Instagram message) is the same follow-up: logged, schedule untouched.
-        const sameFollowUp = Number((await db.execute({ sql: `SELECT COUNT(*) AS n FROM crm_log WHERE account_id = ? AND kind = 'follow_up' AND occurred_on = ?`, args: [id, on] })).rows[0]?.n ?? 0) > 0
-        await addLog(db, id, 'follow_up', note ?? (a.follow_up_step <= 1 ? 'First follow-up sent.' : 'Follow-up sent.'), by, on)
-        if (!sameFollowUp) await setFields(db, id, { ...followUpAfterSent(a, on) })
+        const sameDay = Number((await db.execute({ sql: `SELECT COUNT(*) AS n FROM crm_log WHERE account_id = ? AND kind = 'follow_up' AND occurred_on = ?`, args: [id, on] })).rows[0]?.n ?? 0) > 0
+        await addLog(db, id, 'follow_up', note ?? (before <= 1 && a.follow_up_step <= 1 ? 'First follow-up sent.' : 'Follow-up sent.'), by, on, channel)
+        if (!channel && !sameDay) await setFields(db, id, { ...followUpAfterSent(a, on) })
       } else {
-        await addLog(db, id, how, note ?? 'Message sent.', by, on)
+        await addLog(db, id, how, note ?? 'Message sent.', by, on, channel)
         await setFields(db, id, { next_follow_up: addDays(on, 5), follow_up_note: 'Check for a reply', follow_up_step: 0 })
       }
       // The next pre-written follow-up for this channel takes the place of the message just sent.
       const chan = how === 'instagram' ? 'instagram' : how === 'email' ? 'email' : null
       if (chan) await promoteFollowUp(db, id, chan, a.draft_subject)
+      // Each channel keeps its own pace; the shop's date is the soonest follow-up waiting.
+      if (channel && outreach) await reschedule(db, id, { lane, sent: before + 1 })
       break
     }
     case 'replied': {
@@ -676,9 +699,14 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
       await setFields(db, id, ig ? { ig_ok: a.ig_text } : { draft_ok: reviewKey(a.draft_subject, a.draft_text) })
       break
     }
-    case 'clear_draft':
-      await setFields(db, id, x.slot === 'instagram' ? NO_IG : NO_DRAFT)
+    case 'clear_draft': {
+      const ig = x.slot === 'instagram'
+      const followUp = a.stage === 'contacted' && (ig ? a.ig_why : a.draft_why)?.startsWith('Follow-up')
+      await setFields(db, id, ig ? NO_IG : NO_DRAFT)
+      // Skipping a follow-up hands the shop's date to the other channel.
+      if (followUp) await reschedule(db, id)
       break
+    }
     default:
       throw new CrmError('Unknown action')
   }

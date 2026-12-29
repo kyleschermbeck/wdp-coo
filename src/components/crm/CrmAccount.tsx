@@ -9,6 +9,8 @@ import { AccountTasks, tasksFor, type TaskRef } from './AccountTasks'
 import { CreateTask, type TaskEpic } from './CreateTask'
 import { StageStrip, Timeline } from './Journey'
 import { QuickActions, StagePill, SuggestedMessage, act, api, fmtDay, typeLabel } from './shared'
+import { Lanes } from './Lanes'
+import { CHANNEL_SHORT, lanesFor } from '@/lib/crmLanes'
 
 // One account (A34): the conversation as a timeline (past, now, planned), then contact details, why and people.
 
@@ -40,6 +42,10 @@ export function CrmAccount({ id, epics = [], tasks = [] }: { id: number; epics?:
   if (err && !d) return <p className="err">{err} <Link href="/crm">Back to the CRM</Link></p>
   if (!d) return <p className="empty">Loading…</p>
   const a = d.account
+  const lanes = lanesFor(a, d.log)
+  // A first message still waiting on one channel after the other has gone out.
+  const unsent = lanes && a.stage === 'contacted' ? lanes.find(l => l.text && !l.sent) : null
+  const toSend = unsent ? CHANNEL_SHORT[unsent.channel] ?? unsent.channel : null
 
   const patch = async (body: Record<string, unknown>) => {
     try { const r = await api<Out>(`/api/crm/accounts/${id}`, { method: 'PATCH', body: JSON.stringify(body) }); setD(prev => ({ ...prev, ...r })); setErr(null) } catch (e) { setErr((e as Error).message) }
@@ -73,16 +79,18 @@ export function CrmAccount({ id, epics = [], tasks = [] }: { id: number; epics?:
         </div>
       )}
 
-      <div className="cols">
+      <div className={`cols${lanes ? ' wide' : ''}`}>
         <div>
           <section className="card">
             <h3 className="card-h"><span>Conversation</span><span className="card-a">{d.log.length} so far</span></h3>
             <StageStrip a={a} />
-            <Timeline a={a} log={d.log} today={today} renderEntry={l => (
+            <Timeline a={a} log={d.log} today={today} lanes={!!lanes} toSend={toSend} renderEntry={l => (
               <LogRow l={l} byName={who(l.by)} onSave={(note, on) => doAct({ action: 'edit_log', log_id: l.id, note, on })} onDelete={() => doAct({ action: 'delete_log', log_id: l.id })} />
             )}>
-              <SuggestedMessage key={`${a.draft_on}|${a.draft_text}`} a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
-              <SuggestedMessage key={`ig|${a.ig_on}|${a.ig_text}`} slot="instagram" a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
+              {lanes ? <Lanes a={a} lanes={lanes} today={today} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} /> : <>
+                <SuggestedMessage key={`${a.draft_on}|${a.draft_text}`} a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
+                <SuggestedMessage key={`ig|${a.ig_on}|${a.ig_text}`} slot="instagram" a={a} onDone={r => r ? setD(prev => ({ ...prev, ...(r as Out) })) : load()} />
+              </>}
               <QuickActions a={a} onDone={load} hideSent={!!a.draft_text || !!a.ig_text} />
               <details className="tl-more">
                 <summary className="small muted">Change the date or stage</summary>

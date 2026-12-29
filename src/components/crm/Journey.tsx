@@ -74,18 +74,20 @@ function headline(a: Account, today: string): { text: string; late: boolean } {
 const RECENT = 4
 
 /** The timeline, oldest first: history, then "You are here" (the children), then what is planned. */
-export function Timeline({ a, log, today, renderEntry, children }: { a: Account; log: LogEntry[]; today: string; renderEntry: (l: LogEntry) => ReactNode; children: ReactNode }) {
+export function Timeline({ a, log, today, renderEntry, children, lanes, toSend }: { a: Account; log: LogEntry[]; today: string; renderEntry: (l: LogEntry) => ReactNode; children: ReactNode; lanes?: boolean; toSend?: string | null }) {
   const [all, setAll] = useState(false)
   const past = [...log].reverse()
   const hidden = all || past.length <= RECENT + 1 ? 0 : past.length - RECENT
-  const now = headline(a, today)
+  // With two channel lanes, the lanes show what is written and when; only the last step is left to list here.
+  const now = toSend ? { text: `Still to send: the first ${toSend} message`, late: false } : headline(a, today)
+  const ahead = lanes && a.follow_up_step < 3 ? [{ when: 'After both follow-ups', title: 'Still no reply? Decide whether to move them to Not now' } as Planned] : planned(a)
   return (
     <ol className="tl">
       {past.length === 0 && <li className="tl-past"><span className="small muted">Nothing has happened yet.</span></li>}
       {hidden > 0 && <li className="tl-past"><button type="button" className="linkbtn small" onClick={() => setAll(true)}>Show {hidden} earlier</button></li>}
       {past.slice(hidden).map(l => <li key={l.id} className="tl-past">{renderEntry(l)}</li>)}
       {a.stage !== 'declined' && (
-        <li className="tl-now" aria-current="step">
+        <li className={`tl-now${lanes ? ' two' : ''}`} aria-current="step">
           <div className="tl-box">
             <div className="tl-tag">You are here</div>
             <div className={`tl-head${now.late ? ' late' : ''}`}>{now.text}</div>
@@ -93,7 +95,7 @@ export function Timeline({ a, log, today, renderEntry, children }: { a: Account;
           </div>
         </li>
       )}
-      {planned(a).map(p => (
+      {ahead.map(p => (
         <li key={p.title} className="tl-next">
           <div className="tl-when">{p.when}</div>
           <div>{p.title}</div>

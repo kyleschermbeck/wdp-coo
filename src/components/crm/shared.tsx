@@ -83,7 +83,7 @@ type DraftAccount = Pick<Account, 'id' | 'stage' | 'email' | 'instagram' | 'webs
  * edits if he likes, copies it, sends it himself (Faire, Gmail, Instagram) and taps "Sent it", which logs the exact text.
  * Nothing on this card sends anything. Remount with a key on draft_on + draft_text so edits reset when it changes.
  */
-export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount; onDone: (r?: unknown) => void; compact?: boolean; slot?: 'instagram' }) {
+export function SuggestedMessage({ a, onDone, compact, slot, lane }: { a: DraftAccount; onDone: (r?: unknown) => void; compact?: boolean; slot?: 'instagram'; lane?: { title: string; folded: boolean } }) {
   // slot="instagram" shows the second suggested message (the Instagram DM that goes with the email) with its own buttons.
   const ig = slot === 'instagram'
   const dText = ig ? a.ig_text : a.draft_text
@@ -92,7 +92,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const dOn = ig ? a.ig_on : a.draft_on
   const [text, setText] = useState(dText ?? '')
   const [subject, setSubject] = useState(ig ? '' : a.draft_subject ?? '')
-  const [open, setOpen] = useState(!compact)
+  const [open, setOpen] = useState(!compact && !lane?.folded)
   const [busy, setBusy] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
   const [err, setErr] = useState<string | null>(null)
@@ -101,7 +101,8 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const [emoji, setEmoji] = useState<string>(DRAFT_EMOJI[0])
   const draftChannel = ig ? 'instagram' : a.draft_channel ?? 'email'
   // "Sent via" defaults to the draft's channel, but a draft written for email on a shop with no email is usually sent by Instagram.
-  const [via, setVia] = useState(() => draftChannel === 'email' && !a.email && a.instagram ? 'instagram' : draftChannel)
+  // In a lane the channel is already chosen, so it stays.
+  const [via, setVia] = useState(() => !lane && draftChannel === 'email' && !a.email && a.instagram ? 'instagram' : draftChannel)
   const [contacts, setContacts] = useState(false)
   const [cf, setCf] = useState({ email: a.email ?? '', instagram: a.instagram ?? '', website: a.website ?? '', phone: a.phone ?? '' })
   if (!dText || a.stage === 'declined') return null
@@ -157,16 +158,18 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   return (
     <div className="draft">
       <div className="draft-h">
-        <b>{ig ? 'Suggested Instagram message' : 'Suggested message'}</b>
-        <span className="pill todo">{CHANNEL_LABEL[draftChannel] ?? draftChannel}</span>
+        <b>{lane ? lane.title : ig ? 'Suggested Instagram message' : 'Suggested message'}</b>
+        {!lane && <span className="pill todo">{CHANNEL_LABEL[draftChannel] ?? draftChannel}</span>}
         {byAgent && (reviewed
           ? <span className="pill done">Reviewed</span>
           : <button type="button" className="pill wait pill-btn" disabled={!!busy || changed} onClick={() => run('review', { action: 'review', ...slotArg })}
               title={changed ? 'Save your edits first.' : "Click once you've read it and it's good as written."}>{busy === 'review' ? 'Saving…' : 'Not reviewed'}</button>)}
         <span className="muted small">{author}{dOn ? ` · ${fmtDay(dOn)}` : ''}</span>
       </div>
-      {dWhy && <p className="small muted draft-why">{dWhy}</p>}
-      {compact && !open ? (
+      {dWhy && (lane
+        ? <details className="draft-why"><summary className="small muted">Why this message</summary><p className="small muted">{dWhy}</p></details>
+        : <p className="small muted draft-why">{dWhy}</p>)}
+      {!open ? (
         asPasted
           ? <p className="tx clamp2 draft-peek" onClick={() => setOpen(true)} dangerouslySetInnerHTML={{ __html: toEmailHtml(text) }} />
           : <p className="tx clamp2 draft-peek" onClick={() => setOpen(true)}>{text}</p>
@@ -198,7 +201,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
         </div>
       )}
       {/* Email drafts only: a message written for Faire stays on Faire. */}
-      {!ig && draftChannel === 'email' && channel === 'email' && a.email && (
+      {!ig && draftChannel === 'email' && channel === 'email' && a.email && !(lane && !open) && (
         <div className="draft-gmail">
           <button type="button" className={`btn dark${sm}`} disabled={!!busy || changed || !subject.trim()} onClick={push}>{busy === 'gmail' ? 'Making the draft…' : inDrafts ? 'Push again' : 'Push to Gmail'}</button>
           <select className="inp" value={emoji} onChange={e => setEmoji(e.target.value)} aria-label="Emoji for the subject" title="Added to the end of the subject">
@@ -209,6 +212,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
             : <span className="small muted">{changed ? 'Save your edits first.' : <>Subject will read: <b>{withEmoji(subject.trim(), emoji)}</b></>}</span>}
         </div>
       )}
+      {lane && !open ? <div className="acts"><button className="btn sm" onClick={() => setOpen(true)}>Read and send early</button></div> : <>
       <div className="acts">
         <button className={`btn${sm}`} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
         <select className="inp" value={via} onChange={e => setVia(e.target.value)} aria-label="Sent via" title="How you actually sent it. This is what gets logged.">
@@ -236,6 +240,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
           <div className="acts"><button className="btn dark" disabled={busy === 'contacts'}>{busy === 'contacts' ? 'Saving…' : 'Save contacts'}</button></div>
         </form>
       )}
+      </>}
       {err && <p className="err">{err}</p>}
     </div>
   )
