@@ -62,6 +62,9 @@ export interface Account {
   // Suggested message (Kyle, 2026-12-05): one draft at a time, written by an agent or edited by Kyle.
   // Agents never send it; Kyle copies it, sends it himself and taps Sent, which logs the text and clears it.
   draft_text: string | null
+  // What Kyle marked reviewed (2026-12-29): the wording itself, so any rewrite reads as not reviewed again.
+  draft_ok: string | null
+  ig_ok: string | null
   draft_subject: string | null
   draft_channel: string | null
   draft_why: string | null
@@ -148,7 +151,7 @@ export function ensureCrm(db: Client): Promise<void> {
       await db.execute(`CREATE INDEX IF NOT EXISTS crm_log_account ON crm_log (account_id, occurred_on)`)
       try { await db.execute(`ALTER TABLE crm_log ADD COLUMN edited_at TEXT`) } catch { /* already exists */ }
       // Suggested message columns (added 2026-12-05; safe no-op once present).
-      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT', 'ig_text TEXT', 'ig_why TEXT', 'ig_by TEXT', 'ig_on TEXT', 'fu_email_1 TEXT', 'fu_email_2 TEXT', 'fu_ig_1 TEXT', 'fu_ig_2 TEXT', 'fu_by TEXT', 'fu_on TEXT']) {
+      for (const col of ['draft_text TEXT', 'draft_subject TEXT', 'draft_channel TEXT', 'draft_why TEXT', 'draft_by TEXT', 'draft_on TEXT', 'ig_text TEXT', 'ig_why TEXT', 'ig_by TEXT', 'ig_on TEXT', 'fu_email_1 TEXT', 'fu_email_2 TEXT', 'fu_ig_1 TEXT', 'fu_ig_2 TEXT', 'fu_by TEXT', 'fu_on TEXT', 'draft_ok TEXT', 'ig_ok TEXT']) {
         try { await db.execute(`ALTER TABLE crm_accounts ADD COLUMN ${col}`) } catch { /* already exists */ }
       }
     })().catch(e => { ready = null; throw e })
@@ -437,6 +440,9 @@ export interface ActionIn {
 const HOW: Record<string, LogKind> = { email: 'email', faire_message: 'faire_message', visit: 'visit', call: 'call', instagram: 'instagram', text: 'text' }
 export const DRAFT_CHANNELS = ['faire_message', 'email', 'instagram', 'text'] as const
 export const CHANNEL_LABEL: Record<string, string> = { faire_message: 'Faire message', email: 'Email', instagram: 'Instagram DM', text: 'Text' }
+/** What "reviewed" covers for the main suggested message: its subject and text. */
+export const reviewKey = (subject: string | null, text: string | null) => `${subject ?? ''}\n${text ?? ''}`
+
 const NO_DRAFT = { draft_text: null, draft_subject: null, draft_channel: null, draft_why: null, draft_by: null, draft_on: null }
 const NO_IG = { ig_text: null, ig_why: null, ig_by: null, ig_on: null }
 
@@ -658,6 +664,14 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
     case 'draft':
       await setDraft(db, id, { text: x.text, subject: x.subject, channel: x.slot === 'instagram' ? 'instagram' : x.channel, why: x.why }, by)
       break
+    case 'review': {
+      // Kyle has read the suggested message and is happy with it as written.
+      if (by !== 'kyle') throw new CrmError('Only Kyle can mark a message reviewed', 403)
+      const ig = x.slot === 'instagram'
+      if (!(ig ? a.ig_text : a.draft_text)) throw new CrmError('There is no suggested message to review', 404)
+      await setFields(db, id, ig ? { ig_ok: a.ig_text } : { draft_ok: reviewKey(a.draft_subject, a.draft_text) })
+      break
+    }
     case 'clear_draft':
       await setFields(db, id, x.slot === 'instagram' ? NO_IG : NO_DRAFT)
       break

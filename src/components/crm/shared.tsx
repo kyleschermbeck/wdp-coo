@@ -2,7 +2,7 @@
 
 import { useRef, useState } from 'react'
 import Link from 'next/link'
-import { AGENT_NAME, CHANNEL_LABEL, DRAFT_CHANNELS, STAGE_LABEL, TYPE_LABEL, type Account, type AccountType, type Stage } from '@/lib/crm'
+import { AGENT_NAME, CHANNEL_LABEL, DRAFT_CHANNELS, STAGE_LABEL, TYPE_LABEL, reviewKey, type Account, type AccountType, type Stage } from '@/lib/crm'
 import { LINKED_RE, toEmailHtml, toPlain, urlsIn } from '@/lib/emailLinks'
 
 // Small shared pieces for the CRM screens (A34). Styles live in src/app/(cs)/cs.css.
@@ -75,7 +75,7 @@ export function QuickActions({ a, onDone, compact, hideSent }: { a: Pick<Account
   )
 }
 
-type DraftAccount = Pick<Account, 'id' | 'stage' | 'email' | 'instagram' | 'website' | 'phone' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on' | 'ig_text' | 'ig_why' | 'ig_by' | 'ig_on'>
+type DraftAccount = Pick<Account, 'id' | 'stage' | 'email' | 'instagram' | 'website' | 'phone' | 'draft_text' | 'draft_subject' | 'draft_channel' | 'draft_why' | 'draft_by' | 'draft_on' | 'draft_ok' | 'ig_ok' | 'ig_text' | 'ig_why' | 'ig_by' | 'ig_on'>
 
 /**
  * The account's suggested message (Kyle, 2026-12-05). Agents write it straight into the CRM; Kyle reads it here,
@@ -109,6 +109,9 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const changed = text !== (dText ?? '') || (!ig && subject !== (a.draft_subject ?? ''))
   const author = dBy === 'kyle' ? 'Edited by you' : `Suggested by ${AGENT_NAME[dBy ?? ''] ?? dBy ?? 'an agent'}`
   const slotArg = ig ? { slot: 'instagram' } : {}
+  // An agent's message is "Not reviewed" until Kyle marks it, or edits and saves it.
+  const byAgent = dBy !== 'kyle'
+  const reviewed = ig ? a.ig_ok === a.ig_text : a.draft_ok === reviewKey(a.draft_subject, a.draft_text)
   const run = async (key: string, body: Record<string, unknown>) => {
     setBusy(key); setErr(null)
     try { onDone(await act(a.id, body)) } catch (e) { setErr((e as Error).message) } finally { setBusy(null) }
@@ -147,7 +150,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
       <div className="draft-h">
         <b>{ig ? 'Suggested Instagram message' : 'Suggested message'}</b>
         <span className="pill todo">{CHANNEL_LABEL[draftChannel] ?? draftChannel}</span>
-        {dBy !== 'kyle' && <span className="pill wait">Not reviewed</span>}
+        {byAgent && (reviewed ? <span className="pill done">Reviewed</span> : <span className="pill wait">Not reviewed</span>)}
         <span className="muted small">{author}{dOn ? ` · ${fmtDay(dOn)}` : ''}</span>
       </div>
       {dWhy && <p className="small muted draft-why">{dWhy}</p>}
@@ -192,6 +195,8 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
         {compact && !open && <button className={`btn${sm}`} onClick={() => setOpen(true)}>Read and edit</button>}
         {changed && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('draft', { action: 'draft', text, subject, ...slotArg })}>{busy === 'draft' ? 'Saving…' : 'Save edits'}</button>}
         {!compact && <button className={`btn${sm}`} disabled={!!busy} onClick={() => { if (confirm('Discard this suggested message?')) run('clear', { action: 'clear_draft', ...slotArg }) }}>Discard</button>}
+        {byAgent && !reviewed && !changed && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('review', { action: 'review', ...slotArg })}
+          title="You've read it and it's good as written.">{busy === 'review' ? 'Saving…' : 'Mark reviewed'}</button>}
         {compact && <Link className="small" href={`/crm/${a.id}`}>Open</Link>}
       </div>
       {missing && <p className="small muted">{missing} <button className="btn sm" onClick={() => setContacts(!contacts)}>{contacts ? 'Close' : 'Update contact info'}</button></p>}
