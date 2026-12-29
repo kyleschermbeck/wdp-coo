@@ -1,19 +1,21 @@
 import type { Metadata, Viewport } from 'next'
-import { Cormorant_Garamond, Jost } from 'next/font/google'
+import localFont from 'next/font/local'
 import './globals.css'
 import { ConditionalShell } from '@/components/layout/ConditionalShell'
 
-const cormorant = Cormorant_Garamond({
-  subsets: ['latin'],
-  weight: ['400', '600', '700'],
-  style: ['normal', 'italic'],
+// The font files are in ./fonts, so building never depends on reaching Google (see fonts/README.md).
+const cormorant = localFont({
+  src: [
+    { path: './fonts/cormorant-garamond.woff2', weight: '400 700', style: 'normal' },
+    { path: './fonts/cormorant-garamond-italic.woff2', weight: '400 700', style: 'italic' },
+  ],
   variable: '--font-display',
   display: 'swap',
+  adjustFontFallback: 'Times New Roman',
 })
 
-const jost = Jost({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700', '800'],
+const jost = localFont({
+  src: [{ path: './fonts/jost.woff2', weight: '400 800', style: 'normal' }],
   variable: '--font-body',
   display: 'swap',
 })
