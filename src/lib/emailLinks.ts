@@ -1,5 +1,5 @@
 // How links in a suggested message read once pasted into an email (Kyle, 2026-12-29).
-// The saved message keeps plain web addresses, which is what Instagram and Faire need. Only the email copy hides them behind words.
+// The saved message keeps plain web addresses, which is what Instagram and Faire need. Emails are shown and copied with words linked.
 // Kyle can also pick his own words: [order on Faire](https://...).
 
 const LINKED = String.raw`\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)`
@@ -23,14 +23,28 @@ const AUTO_RE = new RegExp(
   'g',
 )
 
-/** Puts our own addresses behind words. Other addresses are left as they are. */
+const NAME = 'Weeknight Dinner Party'
+const SITE = 'https://www.weeknightdinnerparty.com'
+
+/** The first mention of our name links to the site (Kyle, 2026-12-29), so emails need no address at the end. */
+function linkName(t: string) {
+  const parts = t.split(/(\[[^\]\n]+\]\(https?:\/\/[^\s()]+\))/)  // odd entries are words already linked
+  for (let i = 0; i < parts.length; i++) {
+    if (!parts[i].includes(NAME)) continue
+    if (i % 2 === 0) parts[i] = parts[i].replace(NAME, `[${NAME}](${SITE})`)
+    break
+  }
+  return parts.join('')
+}
+
+/** Puts our name and our own addresses behind words. Other addresses are left as they are. */
 export function autoLink(t: string) {
-  return t.replace(AUTO_RE, (all: string, linked?: string, phrase?: string, after?: string, bare?: string) => {
+  return linkName(t.replace(AUTO_RE, (all: string, linked?: string, phrase?: string, after?: string, bare?: string) => {
     if (linked) return linked
     if (phrase && after) return `[${phrase}](${after})`
     const label = LABELS.find(([re]) => re.test(bare!))?.[1]
     return label ? `[${label}](${bare})` : all
-  })
+  }))
 }
 
 const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')

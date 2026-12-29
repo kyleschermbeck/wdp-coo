@@ -96,13 +96,15 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const [copied, setCopied] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
-  if (!dText || a.stage === 'declined') return null
+  const [editing, setEditing] = useState(false)
   const draftChannel = ig ? 'instagram' : a.draft_channel ?? 'email'
   // "Sent via" defaults to the draft's channel, but a draft written for email on a shop with no email is usually sent by Instagram.
   const [via, setVia] = useState(() => draftChannel === 'email' && !a.email && a.instagram ? 'instagram' : draftChannel)
   const [contacts, setContacts] = useState(false)
   const [cf, setCf] = useState({ email: a.email ?? '', instagram: a.instagram ?? '', website: a.website ?? '', phone: a.phone ?? '' })
+  if (!dText || a.stage === 'declined') return null
   const channel = via
+  const asPasted = channel === 'email'
   const missing = channel === 'email' && !a.email ? 'No email on file for this shop.' : channel === 'instagram' && !a.instagram ? 'No Instagram handle on file for this shop.' : null
   const changed = text !== (dText ?? '') || (!ig && subject !== (a.draft_subject ?? ''))
   const author = dBy === 'kyle' ? 'Edited by you' : `Suggested by ${AGENT_NAME[dBy ?? ''] ?? dBy ?? 'an agent'}`
@@ -128,7 +130,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const copy = async () => {
     try {
       // Email keeps real hyperlinks when pasted. Faire messages, texts and DMs are plain text, where Faire links a pasted address itself.
-      if (channel === 'email' && typeof ClipboardItem !== 'undefined' && urlsIn(text).length) {
+      if (channel === 'email' && typeof ClipboardItem !== 'undefined') {
         await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([toEmailHtml(text)], { type: 'text/html' }), 'text/plain': new Blob([toPlain(text)], { type: 'text/plain' }) })])
       } else await navigator.clipboard.writeText(toPlain(text))
       setCopied(true); setTimeout(() => setCopied(false), 2000)
@@ -150,23 +152,33 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
       </div>
       {dWhy && <p className="small muted draft-why">{dWhy}</p>}
       {compact && !open ? (
-        <p className="tx clamp2 draft-peek" onClick={() => setOpen(true)}>{text}</p>
+        asPasted
+          ? <p className="tx clamp2 draft-peek" onClick={() => setOpen(true)} dangerouslySetInnerHTML={{ __html: toEmailHtml(text) }} />
+          : <p className="tx clamp2 draft-peek" onClick={() => setOpen(true)}>{text}</p>
       ) : (
         <div className="frm">
           {channel === 'email' && <label>Subject<input className="inp" value={subject} onChange={e => setSubject(e.target.value)} /></label>}
-          <textarea ref={box} className="inp" rows={compact ? 6 : 9} value={text} onChange={e => setText(e.target.value)} aria-label={ig ? 'Suggested Instagram message' : 'Suggested message'} />
-          {channel === 'email' && <div className="acts"><button type="button" className="btn sm" onClick={linkWords} title="Highlight words in the message, then add the web address they should open.">Link words</button></div>}
-          {channel === 'email' && hasLinks && (
-            <div>
-              <p className="small muted">How Copy pastes it into your email (links are added for you):</p>
-              <p className="tx draft-preview" dangerouslySetInnerHTML={{ __html: toEmailHtml(text) }} />
-            </div>
-          )}
-          {channel !== 'email' && (hasLinks || hasLinked) && <p className="small muted">{draftChannel === 'email'
-            ? 'Choose "Sent via Email" below to turn the addresses into linked words.'
-            : 'Instagram and Faire messages are plain text, so the web address stays visible.'}</p>}
-          {urlsIn(text).length > 0 && (
-            <p className="small muted draft-links">Links in this message: {urlsIn(text).map((u, i) => <span key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noopener noreferrer">{u.replace(/^https?:\/\/(www\.)?/, '')}</a></span>)}</p>
+          {asPasted && !editing ? (
+            <>
+              <div className="draft-preview" dangerouslySetInnerHTML={{ __html: toEmailHtml(text) }} />
+              <div className="acts"><button type="button" className="btn sm" onClick={() => setEditing(true)}>Edit message</button></div>
+            </>
+          ) : (
+            <>
+              <textarea ref={box} className="inp" rows={compact ? 6 : 9} value={text} onChange={e => setText(e.target.value)} aria-label={ig ? 'Suggested Instagram message' : 'Suggested message'} />
+              {asPasted && (
+                <div className="acts">
+                  <button type="button" className="btn sm" onClick={linkWords} title="Highlight words in the message, then add the web address they should open.">Link words</button>
+                  <button type="button" className="btn sm" onClick={() => setEditing(false)}>Done editing</button>
+                </div>
+              )}
+              {!asPasted && (hasLinks || hasLinked) && <p className="small muted">{draftChannel === 'email'
+                ? 'Choose "Sent via Email" below to see and copy it with linked words.'
+                : 'Instagram and Faire messages are plain text, so the web address stays visible.'}</p>}
+              {!asPasted && hasLinks && (
+                <p className="small muted draft-links">Links in this message: {urlsIn(text).map((u, i) => <span key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noopener noreferrer">{u.replace(/^https?:\/\/(www\.)?/, '')}</a></span>)}</p>
+              )}
+            </>
           )}
         </div>
       )}
