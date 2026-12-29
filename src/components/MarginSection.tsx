@@ -7,7 +7,7 @@ import { rangeQuery, type DateRange } from '@/lib/dateRange'
 // Margin per order on the Money page (A16, now after 1 Million Jars giving): totals for the chosen period, a split by order
 // type, a weekly trend, and one row per order, newest first, sortable by margin so thin orders surface.
 // Read only. Uses the definition Kyle approved on 2026-12-01, shown after shipping
-// (label cost = Shopify's checkout quote; $0 when delivered in person or on Faire).
+// (label cost = the Shopify label price; $0 on Faire).
 
 const FONT: React.CSSProperties = { fontFamily: "'Jost', system-ui, sans-serif" }
 const BAR = '#0b84a0' // single series; passes the chart palette checks on white
@@ -106,7 +106,7 @@ function Body({ s, onOpenOrder }: { s: MarginSummary; onOpenOrder?: (id: string)
       <div style={{ fontSize: 11, color: MUTED, ...FONT, display: 'flex', flexDirection: 'column', gap: 3 }}>
         {s.samples.orders > 0 && <span>Samples, shown as marketing cost and not in the totals: {s.samples.orders} {s.samples.orders === 1 ? 'order' : 'orders'}, {s.samples.jars} jars, {usd(s.samples.cost)} cost.</span>}
         {s.excluded.length > 0 && <span>Left out: {s.excluded.map(e => `${e.name} (${e.reason})`).join(', ')}.</span>}
-        <span>Shipping label cost is the shipping Shopify quoted at checkout. It is $0 on Faire orders and on orders delivered in person (friends and family, PARTYPEOPLE, pickup). Pop Up Grocer is settled per term, not per order, and is not in these totals.</span>
+        <span>Shipping label cost is what the Shopify label cost; until one is recorded, the checkout quote less your 20% packing surcharge. It is $0 on Faire orders and on orders delivered in person (friends and family, PARTYPEOPLE, pickup). Pop Up Grocer is settled per term, not per order, and is not in these totals.</span>
       </div>
     </>
   )

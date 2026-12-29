@@ -10,7 +10,8 @@ import type { OrderMargin } from '@/lib/orderMargin'
 const FONT: React.CSSProperties = { fontFamily: "'Jost', system-ui, sans-serif" }
 const usd = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toFixed(2)}`
 const LABEL_NOTE: Record<string, string> = {
-  quote: 'Shopify shipping quote at checkout',
+  actual: 'What the Shopify label cost',
+  quote: 'Checkout shipping quote less the 20% surcharge',
   'hand-delivered': 'Delivered in person, no label',
   faire: 'Faire or the retailer pays shipping',
   'no shipping': 'No shipping on this order',

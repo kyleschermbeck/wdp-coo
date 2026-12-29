@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { inRange, rangeFromParams } from '@/lib/dateRange'
 import { leftOutReason, type OrderRulesRow } from '@/lib/orderRules'
+import { lineProductId, nameKey } from '@/lib/orderMargin'
 import { getDb } from '@/lib/db'
 import type { Client } from '@libsql/client'
 
@@ -109,6 +110,8 @@ export async function GET(req: NextRequest) {
   // Title lookup
   const titles = (await db.execute({sql: `SELECT shopify_id, title FROM shopify_products`, args: []})).rows as unknown as Array<{ shopify_id: string; title: string }>
   const titleMap = new Map(titles.map(p => [p.shopify_id, p.title]))
+  // Hand-typed order lines have no product link; match them by name.
+  const nameToId = Object.fromEntries(titles.map(p => [nameKey(p.title), String(p.shopify_id)]))
 
   const breakdownMap = new Map<string, {
     title: string
@@ -129,7 +132,7 @@ export async function GET(req: NextRequest) {
 
     for (const item of items) {
       totalUnitsOrdered += item.quantity
-      const pid = item.product_id != null ? String(item.product_id) : null
+      const pid = lineProductId(nameToId, item) || null
       if (!pid) continue
 
       const jarsPerUnit = jarsMap.get(pid) ?? 1
@@ -160,7 +163,7 @@ export async function GET(req: NextRequest) {
     let items: LineItem[] = []
     try { items = JSON.parse(order.line_items) as LineItem[] } catch { continue }
     for (const item of items) {
-      const pid = item.product_id != null ? String(item.product_id) : null
+      const pid = lineProductId(nameToId, item) || null
       if (!pid) continue
       sampleJars += (jarsMap.get(pid) ?? 1) * item.quantity
       const c = costMap.get(pid)

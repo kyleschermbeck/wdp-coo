@@ -169,6 +169,14 @@ export async function testShopifyConnection(config: ShopifyConfig): Promise<Shop
   return data.shop
 }
 
+/** The messages on an order's timeline, including shipping label purchases. */
+export async function fetchOrderEvents(config: ShopifyConfig, orderId: string): Promise<string[]> {
+  const res = await shopifyFetch(config, `/orders/${orderId}/events.json?limit=100`)
+  if (!res.ok) throw new Error(`Shopify order events failed (${res.status})`)
+  const data = await res.json() as { events: { message?: string }[] }
+  return data.events.map(e => String(e.message ?? ''))
+}
+
 // ─── Fetch orders ─────────────────────────────────────────────────────────────
 
 export async function fetchOrders(

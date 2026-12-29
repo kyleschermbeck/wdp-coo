@@ -321,6 +321,8 @@ function ProductPanel({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!cogsInitialized.current) { cogsInitialized.current = true; return }
+    // A bundle has no ingredients of its own, so this total is $0. Its cost is the sum of its parts.
+    if (isBundle) return
     syncCogs(totalCost)
     // Also persist locally so the COGS report reads the same value as shown here
     fetch(`/api/inventory/product-details/${product.shopify_id}`, {

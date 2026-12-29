@@ -10,17 +10,23 @@ import { givingForOrder } from './givingRates'
 // direct wholesale orders (25 cents, then 50 cents from 2027-01-01). See givingRates.ts. Samples and
 // refunded orders give nothing.
 // Revenue excludes tax and shipping. Costs are today's cost per jar.
-// Label cost (Kyle, 2026-12-02): the shipping price Shopify quoted at checkout, which is what the
-// Shopify Shipping label costs. $0 when the order was delivered in person or picked up (the
+// Label cost: what the Shopify label cost, read from the order timeline (labelCosts.ts). Until a
+// label is recorded it is estimated from the shipping price quoted at checkout. $0 when the order was delivered in person or picked up (the
 // shipping discounts below), on Faire orders (Faire or the retailer pays), and when the order
 // has no shipping line.
+// Surcharge (Kyle, 2026-12-28): the checkout shipping price carries a 20% surcharge to help pay for
+// boxes and packing, so the estimate is the quote divided by 1.2.
+// Custom order lines (typed in by hand, so Shopify links no product) are matched to a product by
+// name, ignoring a trailing note such as "(Wholesale)".
 
 export type Channel = 'Direct site' | 'Faire marketplace' | 'Faire referred' | 'Faire' | 'Direct wholesale'
 
-export type LabelSource = 'quote' | 'hand-delivered' | 'faire' | 'no shipping' | 'not synced'
+export type LabelSource = 'actual' | 'quote' | 'hand-delivered' | 'faire' | 'no shipping' | 'not synced'
 
 // Shipping discounts that mean no label was bought (Kyle, 2026-12-02).
 export const HAND_DELIVERED_DISCOUNTS = ['FRIENDS&FAMILYSHIPPING', 'PARTYPEOPLE', 'INPERSONPICKUP']
+
+export const SHIPPING_SURCHARGE = 0.20
 
 export interface MarginFee { label: string; amount: number; source: 'faire' | 'estimate' | 'override' }
 export interface MarginCostLine { title: string; jars: number; costEach: number | null }
@@ -90,25 +96,36 @@ const money = (s: string | undefined) => {
 }
 const r2 = (n: number) => Math.round(n * 100) / 100
 
+/** A product name with any trailing "(...)" note, case and punctuation removed. */
+export const nameKey = (title: string) => title.replace(/\s*\([^)]*\)\s*$/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/** The product a line sold: its Shopify link, or else the product with the same name. */
+export function lineProductId(nameToId: Record<string, string>, item: { product_id?: string | number | null; title?: string | null }): string {
+  return item.product_id ? String(item.product_id) : nameToId[nameKey(item.title ?? '')] ?? ''
+}
+
 /**
  * Everything the margin math looks up, loaded once. The summary on the Money page scores
  * every order in a period, so it loads this once instead of querying per order.
  */
 export interface MarginContext {
   titleToId: Record<string, string>
+  nameToId: Record<string, string>   // titleToId keyed by nameKey, for lines with no product link
   idToTitle: Record<string, string>
   comps: Record<string, { sid: string; q: number }[]>
   cost: Record<string, number | null>
   faireEmails: Set<string>
   referred: Set<number>
+  labels: Map<number, number>        // order number -> what its shipping label cost
 }
 
 export async function loadMarginContext(db: Client): Promise<MarginContext> {
   const products = (await db.execute({ sql: `SELECT sp.shopify_id, sp.title, pl.cost_per_unit FROM shopify_products sp LEFT JOIN product_local pl ON pl.shopify_product_id = sp.shopify_id`, args: [] })).rows as unknown as { shopify_id: string; title: string; cost_per_unit: number | null }[]
-  const ctx: MarginContext = { titleToId: {}, idToTitle: {}, comps: {}, cost: {}, faireEmails: new Set(), referred: new Set() }
+  const ctx: MarginContext = { titleToId: {}, nameToId: {}, idToTitle: {}, comps: {}, cost: {}, faireEmails: new Set(), referred: new Set(), labels: new Map() }
   for (const p of products) {
     const sid = String(p.shopify_id)
     ctx.titleToId[p.title] = sid
+    ctx.nameToId[nameKey(p.title)] = sid
     ctx.idToTitle[sid] = p.title
     ctx.cost[sid] = p.cost_per_unit != null && Number(p.cost_per_unit) > 0 ? Number(p.cost_per_unit) : null
   }
@@ -120,6 +137,10 @@ export async function loadMarginContext(db: Client): Promise<MarginContext> {
     const ov = (await db.execute({ sql: `SELECT order_number FROM order_margin_overrides WHERE faire_referred = 1`, args: [] })).rows as unknown as { order_number: number }[]
     for (const r of ov) ctx.referred.add(Number(r.order_number))
   } catch { /* no overrides table yet */ }
+  try {
+    const paid = (await db.execute({ sql: `SELECT order_number, cost FROM order_label_costs WHERE cost IS NOT NULL`, args: [] })).rows as unknown as { order_number: number; cost: number }[]
+    for (const r of paid) ctx.labels.set(Number(r.order_number), Number(r.cost))
+  } catch { /* no label costs synced yet */ }
   return ctx
 }
 
@@ -131,7 +152,7 @@ export function expandJars(ctx: MarginContext, items: ShipLineItem[]) {
     if (!qty) continue
     const picks = (item.properties ?? []).filter(p => !p.name.startsWith('_'))
     if (picks.length) { for (const p of picks) add(ctx.titleToId[p.name] ?? '', parseInt(p.value) || 0); continue }
-    const sid = item.product_id ? String(item.product_id) : ''
+    const sid = lineProductId(ctx.nameToId, item)
     if (ctx.comps[sid]?.length) { for (const c of ctx.comps[sid]) add(c.sid, c.q * qty); continue }
     add(sid, qty)
   }
@@ -195,7 +216,9 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow, preloade
       fees.push({ label: 'Faire processing (estimate)', amount: r2(revenue * 0.035 + 0.30), source: 'estimate' })
     }
   } else {
-    channel = codeNames.includes('WHOLESALE') ? 'Direct wholesale' : 'Direct site'
+    // Hand-typed wholesale orders carry no discount code, only "(Wholesale)" on their lines.
+    const wholesaleLines = items.some(i => !i.product_id && /\(wholesale\)/i.test(i.title ?? ''))
+    channel = codeNames.includes('WHOLESALE') || wholesaleLines ? 'Direct wholesale' : 'Direct site'
     let gateways: string[] = []
     try { gateways = o.payment_gateways ? JSON.parse(o.payment_gateways) : [] } catch { /* empty */ }
     const cardPaid = o.payment_gateways == null ? charged > 0 : gateways.some(g => /shopify_payments|stripe|paypal|card/i.test(g))
@@ -220,6 +243,10 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow, preloade
     else productCost += c * n
   }
   costLines.sort((a, b) => b.jars - a.jars || a.title.localeCompare(b.title))
+  // A charged line that matches no product would otherwise count as free, with no warning.
+  for (const i of items) {
+    if (!lineProductId(ctx.nameToId, i) && !(i.properties ?? []).some(p => !p.name.startsWith('_')) && Number((i as { price?: string }).price ?? 0) > 0) missingCost.push(i.title ?? 'Unnamed line')
+  }
   if (missingCost.length) notes.push(`No cost per jar for ${missingCost.join(', ')}, so the margin is too high by their cost.`)
 
   const status = (o.financial_status ?? '').toLowerCase()
@@ -240,14 +267,17 @@ export async function computeOrderMargin(db: Client, o: MarginOrderRow, preloade
   try { shipDiscounts = o.shipping_discounts != null ? JSON.parse(o.shipping_discounts) : null } catch { /* empty */ }
   const discountNames = [...(shipDiscounts ?? []), ...codeNames].map(n => String(n).toUpperCase())
   let labelSource: LabelSource
+  const actualLabel = ctx.labels.get(Number(o.order_number))
   if (channel.startsWith('Faire')) labelSource = 'faire'
+  else if (actualLabel !== undefined) labelSource = 'actual'
   else if (discountNames.some(n => HAND_DELIVERED_DISCOUNTS.includes(n))) labelSource = 'hand-delivered'
   else if (shippingQuote <= 0) labelSource = 'no shipping'
   // Shipping was discounted but the discount names have not synced yet: every such order so far
   // was delivered in person, so leave the label out until a sync says otherwise.
   else if (shipDiscounts === null && shippingPaid + 0.005 < shippingQuote) labelSource = 'not synced'
   else labelSource = 'quote'
-  const labelCost = labelSource === 'quote' ? shippingQuote : 0
+  const labelCost = labelSource === 'actual' ? r2(actualLabel ?? 0)
+    : labelSource === 'quote' ? r2(shippingQuote / (1 + SHIPPING_SURCHARGE)) : 0
   const shippingIn = labelSource === 'faire' ? 0 : shippingPaid
   const shipping = r2(shippingIn - labelCost)
   if (labelSource === 'not synced') {
