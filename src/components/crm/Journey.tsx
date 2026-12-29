@@ -18,7 +18,7 @@ export function StageStrip({ a }: { a: Account }) {
           <li key={s} className={at < 0 ? '' : i < at ? 'done' : i === at ? 'cur' : ''} aria-current={i === at ? 'step' : undefined}>{STAGE_LABEL[s]}</li>
         ))}
       </ol>
-      {at < 0 && <p className="small muted" style={{ margin: '4px 0 0' }}>Off the path: {STAGE_LABEL[a.stage]}.</p>}
+      {at < 0 && <p className="small muted" style={{ margin: '4px 0 0' }}>Off the path: {a.decline_reason === 'closed' ? 'Store closed' : STAGE_LABEL[a.stage]}.</p>}
     </div>
   )
 }

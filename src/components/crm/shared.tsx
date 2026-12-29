@@ -11,7 +11,7 @@ const STAGE_TONE: Record<Stage, string> = {
   prospect: 'todo', contacted: 'prog', replied: 'wait', sample_visit: 'sample', first_order: 'done', repeat: 'done',
   not_now: 'todo', lost: 'red', declined: 'red',
 }
-export const StagePill = ({ stage }: { stage: Stage }) => <span className={`pill ${STAGE_TONE[stage] ?? 'todo'}`}>{STAGE_LABEL[stage] ?? stage}</span>
+export const StagePill = ({ stage, closed }: { stage: Stage; closed?: boolean }) => <span className={`pill ${STAGE_TONE[stage] ?? 'todo'}`}>{closed ? 'Store closed' : STAGE_LABEL[stage] ?? stage}</span>
 export const typeLabel = (t: AccountType | null) => (t ? TYPE_LABEL[t] ?? t : 'No type yet')
 
 const fmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -96,7 +96,7 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
   const [copied, setCopied] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const box = useRef<HTMLTextAreaElement>(null)
-  if (!dText) return null
+  if (!dText || a.stage === 'declined') return null
   const draftChannel = ig ? 'instagram' : a.draft_channel ?? 'email'
   // "Sent via" defaults to the draft's channel, but a draft written for email on a shop with no email is usually sent by Instagram.
   const [via, setVia] = useState(() => draftChannel === 'email' && !a.email && a.instagram ? 'instagram' : draftChannel)

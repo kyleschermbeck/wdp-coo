@@ -15,7 +15,7 @@ type Tab = View | 'subscribers' | 'funnel'
 const VIEW_TABS: { key: Tab; label: string }[] = [
   { key: 'funnel', label: 'Funnel' }, { key: 'working', label: 'Working' }, { key: 'prospects', label: 'Prospects' }, { key: 'research', label: 'Needs research' },
   { key: 'customers', label: 'Customers' }, { key: 'faire', label: 'Faire customers' }, { key: 'subscribers', label: 'Subscribers' },
-  { key: 'not_now', label: 'Not now and lost' }, { key: 'declined', label: 'Declined' },
+  { key: 'not_now', label: 'Not now and lost' }, { key: 'declined', label: 'Declined and closed' },
 ]
 
 interface ListOut { view: View; accounts: AccountRow[]; counts: { byStage: Record<Stage, number>; research: number; faire: number }; customers: { count: number; repeat: number; spent: number } }
@@ -32,7 +32,7 @@ const GROUPS: { key: Group; label: string; show: number }[] = [
 
 function nextAction(a: AccountRow, today: string): { label: string; when: string; urgent: boolean; group: Group } {
   const ready = !!(a.draft_text || a.ig_text)
-  if (a.stage === 'declined') return { label: a.decline_note ?? 'Declined', when: '', urgent: false, group: 'later' }
+  if (a.stage === 'declined') return { label: a.decline_reason === 'closed' ? 'Store closed' : a.decline_note ?? 'Declined', when: '', urgent: false, group: 'later' }
   const days = a.next_follow_up ? Math.round((Date.parse(a.next_follow_up + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86400000) : null
   if (days === null) {
     if (a.stage === 'prospect' && ready) return { label: 'Send first message', when: '', urgent: false, group: 'first' }

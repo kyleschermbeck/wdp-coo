@@ -27,6 +27,7 @@ export function CrmAccount({ id }: { id: number }) {
   const [editing, setEditing] = useState(false)
   const [declining, setDeclining] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [closing, setClosing] = useState(false)
   const [today] = useState(() => etDay(Date.now()))
 
   const load = useCallback(async () => {
@@ -53,7 +54,7 @@ export function CrmAccount({ id }: { id: number }) {
         <Link href="/crm" className="muted small">← CRM</Link>
         <h2>{a.name}</h2>
         <div className="chips">
-          <StagePill stage={a.stage} />
+          <StagePill stage={a.stage} closed={a.decline_reason === 'closed'} />
           <span className="pill todo">{typeLabel(a.type)}</span>
           {a.needs_research ? <span className="pill wait">Needs research</span> : null}
           <span className="muted small">{a.added_by === 'system' ? 'Added from Shopify orders' : `Added by ${who(a.added_by)}`}{a.city ? ` · ${a.city}${a.region ? ', ' + a.region : ''}` : ''}</span>
@@ -63,9 +64,9 @@ export function CrmAccount({ id }: { id: number }) {
 
       {a.stage === 'declined' && (
         <div className="card warnc">
-          <b>You declined this prospect{a.decline_note ? ': ' : '.'}</b>{a.decline_note}
+          <b>{a.decline_reason === 'closed' ? 'This store is closed' : 'You declined this prospect'}{a.decline_note ? ': ' : '.'}</b>{a.decline_note}
           <p className="small muted" style={{ margin: '4px 0 0' }}>Agents can see it and will not suggest it again.</p>
-          <div className="acts"><button className="btn sm" onClick={() => doAct({ action: 'stage', stage: 'prospect', note: 'Decline undone.' })}>Undo decline</button></div>
+          <div className="acts"><button className="btn sm" onClick={() => doAct({ action: 'stage', stage: 'prospect', note: a.decline_reason === 'closed' ? 'Marked open again.' : 'Decline undone.' })}>{a.decline_reason === 'closed' ? 'It is open after all' : 'Undo decline'}</button></div>
         </div>
       )}
 
@@ -138,6 +139,17 @@ export function CrmAccount({ id }: { id: number }) {
               : <>
                   <p className="small muted" style={{ marginTop: 0 }}>Decline keeps the record, so agents never suggest it again.</p>
                   <div className="acts"><button className="btn" onClick={() => setDeclining(true)}>Decline this prospect</button></div>
+                </>)}
+            {a.stage !== 'declined' && (closing
+              ? (
+                <form className="frm" onSubmit={async e => { e.preventDefault(); const note = String(new FormData(e.currentTarget).get('note') ?? '').trim(); await doAct({ action: 'decline', reason: 'closed', note }); setClosing(false) }}>
+                  <label>Note (optional)<input className="inp" name="note" placeholder="e.g. permanently closed" autoFocus /></label>
+                  <div className="acts"><button className="btn dark">Mark as closed</button><button type="button" className="btn" onClick={() => setClosing(false)}>Cancel</button></div>
+                </form>
+              )
+              : <>
+                  <p className="small muted">For a shop that has shut down. It keeps the record and stops all messages.</p>
+                  <div className="acts"><button className="btn" onClick={() => setClosing(true)}>Store is closed</button></div>
                 </>)}
             <p className="small muted">Delete is for mistakes and duplicates only. It asks for a reason, so the agents learn from it.</p>
             {deleting

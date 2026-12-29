@@ -597,7 +597,13 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
     }
     case 'decline': {
       if (by !== 'kyle') throw new CrmError('Only Kyle can decline a prospect', 403)
-      if (x.reason === 'already_contacted') {
+      if (x.reason === 'closed') {
+        // A closed store says nothing about what kind of shop fits, so no feedback is recorded for agents to learn from.
+        const why = note ? `Store is closed: ${note}` : 'Store is closed.'
+        await changeStage(db, id, 'declined', by, { why, on })
+        await dropFollowUps(db, id)
+        await setFields(db, id, { decline_reason: 'closed', decline_note: note || null, needs_research: 0, next_follow_up: null, follow_up_note: null })
+      } else if (x.reason === 'already_contacted') {
         const how = HOW[x.how ?? ''] ?? 'email'
         await addLog(db, id, how, `Kyle had already reached out${x.how ? ` (${LOG_LABEL[how].toLowerCase()})` : ''}.${note ? ' ' + note : ''}`, by, on)
         await changeStage(db, id, 'contacted', by, { on })
@@ -607,7 +613,7 @@ export async function runAction(db: Client, id: number, x: ActionIn, by: string)
         await recordFeedback(db, a, 'declined', note, by)
         await changeStage(db, id, 'declined', by, { why: note ? `Not a fit: ${note}` : 'Not a fit.' })
         await setFields(db, id, { decline_reason: 'not_a_fit', decline_note: note, needs_research: 0, next_follow_up: null, follow_up_note: null })
-      } else throw new CrmError('Decline needs a reason: already_contacted or not_a_fit')
+      } else throw new CrmError('Decline needs a reason: closed, already_contacted or not_a_fit')
       break
     }
     case 'log': {
