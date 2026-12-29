@@ -159,7 +159,10 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
       <div className="draft-h">
         <b>{ig ? 'Suggested Instagram message' : 'Suggested message'}</b>
         <span className="pill todo">{CHANNEL_LABEL[draftChannel] ?? draftChannel}</span>
-        {byAgent && (reviewed ? <span className="pill done">Reviewed</span> : <span className="pill wait">Not reviewed</span>)}
+        {byAgent && (reviewed
+          ? <span className="pill done">Reviewed</span>
+          : <button type="button" className="pill wait pill-btn" disabled={!!busy || changed} onClick={() => run('review', { action: 'review', ...slotArg })}
+              title={changed ? 'Save your edits first.' : "Click once you've read it and it's good as written."}>{busy === 'review' ? 'Saving…' : 'Not reviewed'}</button>)}
         <span className="muted small">{author}{dOn ? ` · ${fmtDay(dOn)}` : ''}</span>
       </div>
       {dWhy && <p className="small muted draft-why">{dWhy}</p>}
@@ -216,8 +219,6 @@ export function SuggestedMessage({ a, onDone, compact, slot }: { a: DraftAccount
         {compact && !open && <button className={`btn${sm}`} onClick={() => setOpen(true)}>Read and edit</button>}
         {changed && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('draft', { action: 'draft', text, subject, ...slotArg })}>{busy === 'draft' ? 'Saving…' : 'Save edits'}</button>}
         {!compact && <button className={`btn${sm}`} disabled={!!busy} onClick={() => { if (confirm('Discard this suggested message?')) run('clear', { action: 'clear_draft', ...slotArg }) }}>Discard</button>}
-        {byAgent && !reviewed && !changed && <button className={`btn${sm}`} disabled={!!busy} onClick={() => run('review', { action: 'review', ...slotArg })}
-          title="You've read it and it's good as written.">{busy === 'review' ? 'Saving…' : 'Mark reviewed'}</button>}
         {compact && <Link className="small" href={`/crm/${a.id}`}>Open</Link>}
       </div>
       {missing && <p className="small muted">{missing} <button className="btn sm" onClick={() => setContacts(!contacts)}>{contacts ? 'Close' : 'Update contact info'}</button></p>}

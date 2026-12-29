@@ -442,3 +442,8 @@ button.tbar.on em { font-weight: 700; color: var(--fg); }
 /* Push to Gmail row on a suggested email */
 .draft-gmail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .draft-gmail select.inp { width: auto; }
+
+/* A tag you can click, such as "Not reviewed" on a suggested message */
+button.pill-btn { border: 0; cursor: pointer; font-family: inherit; }
+button.pill-btn:hover:not(:disabled) { filter: brightness(0.95); text-decoration: underline; }
+button.pill-btn:disabled { cursor: default; }
