@@ -201,7 +201,7 @@ function faireSecondCheckIn(city: string | null): string {
     `Hi there, it's Kyle from Weeknight Dinner Party${city === 'Raleigh' ? ', a fellow Raleigh neighbor' : ''}. I know things get busy, so I wanted to check back in. How are the blends doing on your shelf? If you're running low or want to try a new one, I'm happy to help.`,
     FAIRE_REVIEW_LINK && `If you have a minute, a quick review on Faire helps a growing brand like mine a lot: ${FAIRE_REVIEW_LINK}`,
     `Restocking is easy through my Faire page: https://www.faire.com/direct/weeknightdinnerparty\nAnd the recipes behind the blends are on my site: https://www.weeknightdinnerparty.com`,
-    'Kyle',
+    'Welcome to the party,\nKyle',
   ].filter(Boolean).join('\n\n')
 }
 
