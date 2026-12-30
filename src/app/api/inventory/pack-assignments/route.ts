@@ -1,32 +1,30 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { currentAllocation, savePins } from '@/lib/packAllocation'
 
-// PUT: reassign packed jars from one order to another
-// { shopify_product_id, from_order_number, to_order_number, qty, from_can_fill, to_can_fill }
-// from_can_fill / to_can_fill: current canFill for each order+product (from orders analysis).
-// We pin both orders explicitly so FIFO-allocated items can also be reassigned.
+// PUT: move packed jars from one open order to another that is waiting on the same product.
+// { shopify_product_id, from_order_number, to_order_number, qty }
 export async function PUT(req: NextRequest) {
-  const { shopify_product_id, from_order_number, to_order_number, qty, from_can_fill, to_can_fill } = await req.json()
-  if (!shopify_product_id || !from_order_number || !to_order_number || !qty || qty <= 0) {
-    return NextResponse.json({ error: 'shopify_product_id, from_order_number, to_order_number, qty required' }, { status: 400 })
+  const { shopify_product_id, from_order_number, to_order_number, qty } = await req.json()
+  if (!shopify_product_id || !from_order_number || !to_order_number || !Number.isInteger(qty) || qty <= 0 || from_order_number === to_order_number) {
+    return NextResponse.json({ error: 'shopify_product_id, two different orders and a whole qty are required' }, { status: 400 })
   }
-  if (qty > (from_can_fill ?? 0)) {
-    return NextResponse.json({ error: `Cannot move ${qty} — only ${from_can_fill ?? 0} available from order #${from_order_number}` }, { status: 400 })
-  }
+  const bad = (error: string) => NextResponse.json({ error }, { status: 400 })
 
   const db = await getDb()
+  const { orders, current } = await currentAllocation(db, shopify_product_id)
 
-  const newFromQty = Math.max(0, (from_can_fill ?? 0) - qty)
-  const newToQty = (to_can_fill ?? 0) + qty
+  const have = current[from_order_number] ?? 0
+  if (qty > have) return bad(`Only ${have} set aside for that order now`)
+  const target = orders.find(o => o.orderNumber === to_order_number)
+  const room = target ? target.needed - (current[to_order_number] ?? 0) : 0
+  if (room <= 0) return bad('That order is not waiting on this blend')
+  if (qty > room) return bad(`That order only needs ${room} more`)
 
-  // Pin from-order explicitly with reduced qty
-  await db.execute({sql: `DELETE FROM pack_assignments WHERE shopify_product_id = ? AND order_number = ?`, args: [shopify_product_id, from_order_number]})
-  if (newFromQty > 0) {
-    await db.execute({sql: `INSERT INTO pack_assignments (shopify_product_id, order_number, qty) VALUES (?, ?, ?)`, args: [shopify_product_id, from_order_number, newFromQty]})
-  }
-  // Pin to-order explicitly with increased qty
-  await db.execute({sql: `DELETE FROM pack_assignments WHERE shopify_product_id = ? AND order_number = ?`, args: [shopify_product_id, to_order_number]})
-  await db.execute({sql: `INSERT INTO pack_assignments (shopify_product_id, order_number, qty) VALUES (?, ?, ?)`, args: [shopify_product_id, to_order_number, newToQty]})
+  // Every order's jars are saved, not just these two, so none of the others shift
+  current[from_order_number] = have - qty
+  current[to_order_number] = (current[to_order_number] ?? 0) + qty
+  await savePins(db, shopify_product_id, current)
 
   return NextResponse.json({ ok: true })
 }

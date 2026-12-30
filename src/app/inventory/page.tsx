@@ -2737,10 +2737,7 @@ export default function InventoryPage() {
   async function reassignPacked() {
     if (!reassignModal || !reassignModal.toOrderNumber || reassignModal.qty <= 0) return
     setReassigning(true)
-    const toOrder = ordersAnalysis?.find(o => o.orderNumber === reassignModal.toOrderNumber)
-    const toItem = toOrder?.items.find(i => i.productId === reassignModal.productId)
-    const to_can_fill = toItem?.canFill ?? 0
-    await fetch('/api/inventory/pack-assignments', {
+    const res = await fetch('/api/inventory/pack-assignments', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2748,10 +2745,10 @@ export default function InventoryPage() {
         from_order_number: reassignModal.fromOrderNumber,
         to_order_number: reassignModal.toOrderNumber,
         qty: reassignModal.qty,
-        from_can_fill: reassignModal.fromCanFill,
-        to_can_fill,
       }),
     })
+    if (res.ok) showToast(`Moved ${reassignModal.qty} jar${reassignModal.qty !== 1 ? 's' : ''} of ${reassignModal.title}`)
+    else showToast((await res.json().catch(() => null))?.error ?? 'Could not move those jars')
     setReassignModal(null)
     setReassigning(false)
     loadOrdersAnalysis()
@@ -3519,7 +3516,15 @@ export default function InventoryPage() {
         )
       })()}
 
-      {reassignModal && (
+      {reassignModal && (() => {
+        // Only orders still waiting on this blend can take the jars
+        const waiting = (ordersAnalysis ?? []).flatMap(o => {
+          const short = o.items.find(i => i.productId === reassignModal.productId)?.short ?? 0
+          return o.orderNumber !== reassignModal.fromOrderNumber && short > 0 ? [{ orderNumber: o.orderNumber, email: o.email, short }] : []
+        })
+        const target = waiting.find(o => o.orderNumber === reassignModal.toOrderNumber)
+        const max = Math.min(reassignModal.fromCanFill, target?.short ?? reassignModal.fromCanFill)
+        return (
         <>
           <div className="fixed inset-0 z-40" style={{ background: 'rgba(116,116,116,0.4)' }} onClick={() => setReassignModal(null)} />
           <div className="fixed z-50" style={{ top: '50%', left: '50%', transform: 'translate(-50%, -50%)', background: '#FAF9F6', borderRadius: 16, boxShadow: '0 8px 40px rgba(44,44,44,0.18)', width: 'min(400px, 90vw)', overflow: 'hidden' }}>
@@ -3533,23 +3538,26 @@ export default function InventoryPage() {
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#747474', display: 'block', marginBottom: 6, ...FONT }}>Move to order #</label>
                 <select
                   value={reassignModal.toOrderNumber ?? ''}
-                  onChange={e => setReassignModal(prev => prev ? { ...prev, toOrderNumber: Number(e.target.value) || null } : prev)}
+                  disabled={waiting.length === 0}
+                  onChange={e => {
+                    const to = Number(e.target.value) || null
+                    const short = waiting.find(o => o.orderNumber === to)?.short
+                    setReassignModal(prev => prev ? { ...prev, toOrderNumber: to, qty: Math.min(prev.fromCanFill, short ?? prev.fromCanFill) } : prev)
+                  }}
                   style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid rgba(216,210,198,0.8)', background: '#fff', fontSize: 13, color: '#2C2C2C', ...FONT }}
                 >
-                  <option value="">Select order…</option>
-                  {(ordersAnalysis ?? [])
-                    .filter(o => o.orderNumber !== reassignModal.fromOrderNumber)
-                    .map(o => (
-                      <option key={o.orderNumber} value={o.orderNumber}>{`${orderLabel(orderNames, o.orderNumber)} — ${o.email}`}</option>
-                    ))}
+                  <option value="">{waiting.length ? 'Select order…' : 'No other order is waiting on this blend'}</option>
+                  {waiting.map(o => (
+                    <option key={o.orderNumber} value={o.orderNumber}>{`${orderLabel(orderNames, o.orderNumber)} — ${o.email} (needs ${o.short})`}</option>
+                  ))}
                 </select>
               </div>
               <div>
                 <label style={{ fontSize: 11, fontWeight: 600, color: '#747474', display: 'block', marginBottom: 6, ...FONT }}>Qty to move</label>
                 <input
-                  type="number" min={1} max={reassignModal.fromCanFill} step={1}
+                  type="number" min={1} max={max} step={1}
                   value={reassignModal.qty}
-                  onChange={e => setReassignModal(prev => prev ? { ...prev, qty: Math.max(1, Math.min(prev.fromCanFill, Number(e.target.value) || 1)) } : prev)}
+                  onChange={e => setReassignModal(prev => prev ? { ...prev, qty: Math.max(1, Math.min(max, Number(e.target.value) || 1)) } : prev)}
                   style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid rgba(216,210,198,0.8)', background: '#fff', fontSize: 13, color: '#2C2C2C', boxSizing: 'border-box', ...FONT }}
                 />
               </div>
@@ -3571,7 +3579,8 @@ export default function InventoryPage() {
             </div>
           </div>
         </>
-      )}
+        )
+      })()}
 
       {manualOrderFor && (
         <>
