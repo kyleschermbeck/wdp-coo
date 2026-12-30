@@ -3,14 +3,18 @@
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useState } from 'react'
-import { MoreHorizontal, X } from 'lucide-react'
+import { Lightbulb, MoreHorizontal, X } from 'lucide-react'
 import { NAV, PHONE_TABS, SETTINGS, isActive } from './nav'
 import { useBadges } from './useBadges'
+import { useKeepAwake } from './useKeepAwake'
+import './keep-awake.css'
 
 // Phone navigation (Option A): four tabs and a More sheet with every other section, in the same groups as desktop.
 export function BottomNav() {
   const pathname = usePathname()
   const badges = useBadges()
+  // Lives here because the phone bar is on every screen, so the screen stays lit from page to page.
+  const awake = useKeepAwake()
   // The sheet remembers the page it was opened on, so it closes by itself after navigating.
   const [openOn, setOpenOn] = useState<string | null>(null)
   const open = openOn === pathname
@@ -27,6 +31,19 @@ export function BottomNav() {
           <span>All sections</span>
           <button onClick={() => setOpen(false)} aria-label="Close"><X size={18} /></button>
         </div>
+        <button type="button" className="wdp-awake" role="switch" aria-checked={awake.on} onClick={awake.toggle} disabled={!awake.supported}>
+          <Lightbulb size={17} strokeWidth={1.8} />
+          <span className="lbl">
+            Keep screen awake
+            <small>
+              {!awake.supported ? 'This phone’s browser can’t do this'
+                : awake.refused ? 'Your phone said no. Check Low Power Mode.'
+                : awake.on ? 'On while this app is on screen'
+                : 'Your screen sleeps as usual'}
+            </small>
+          </span>
+          <span className="sw" aria-hidden="true" />
+        </button>
         <div className="wdp-more-body">
           {[...NAV, { title: null, items: [SETTINGS] }].map((g, i) => (
             <div key={i}>
